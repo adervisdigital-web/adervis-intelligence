@@ -265,7 +265,7 @@ function createApi(cfg) {
       return { path, url: sb.storage.from('kp-media').getPublicUrl(path).data.publicUrl };
     },
     async removeKpMedia(paths) { if (paths.length) await sb.storage.from('kp-media').remove(paths); },
-    async kpShareGet(token) { return must(await sb.from('kp_shares').select('token,views,first_view_at,last_view_at,updated_at,choice,chosen_at,engagement,closed_at,renew_at').eq('token', token).maybeSingle()); },
+    async kpShareGet(token) { return must(await sb.from('kp_shares').select('token,views,first_view_at,last_view_at,updated_at,choice,chosen_at,engagement,closed_at,renew_at,data').eq('token', token).maybeSingle()); },
     async kpShareClose(token, closed) { return must(await sb.from('kp_shares').update({ closed_at: closed ? new Date().toISOString() : null }).eq('token', token).select('token').single()); },
     async kpShareList() { return must(await sb.from('kp_shares').select('token,brief_id,views,last_view_at,choice,chosen_at,engagement')); },
     async kpSharePut(row) { return must(await sb.from('kp_shares').upsert(row).select('token,views,first_view_at,last_view_at,updated_at').single()); },
@@ -4727,6 +4727,10 @@ const rateOf = role => Number(db.studio_rates.find(r => r.id === role)?.rate) ||
 // региональные −20%) меняют час работы, но не расходы — подписки и лицензии.
 const RATE_K = [[100, 'Стандартные'], [90, 'Минус 10%'], [80, 'Региональные, минус 20%'], [70, 'Минус 30%']];
 const rateIn = (b, role) => rateOf(role) * (role === 'cost' ? 1 : (Number(b?.estimate?.rate_k) || 100) / 100);
+// Своя ставка строки (₽/ч) важнее ставки роли и скидки клиента: например,
+// режиссёр дороже оператора только в этой смете, а ставки студии не трогаем.
+// У расходов (лицензии, техника) «часы» — тысячи рублей, своей ставки нет.
+const itemRate = (b, it) => Number(it?.rate) > 0 && it.role !== 'cost' ? Number(it.rate) : rateIn(b, it?.role);
 const roleName = role => db.studio_rates.find(r => r.id === role)?.name || role;
 const inVariant = (it, v) => (it.variant || 'both') === 'both' || it.variant === v;
 
@@ -4734,7 +4738,7 @@ const inVariant = (it, v) => (it.variant || 'both') === 'both' || it.variant ===
 function briefTotals(b, variant) {
   const e = b.estimate || {}, k = 1 + (Number(e.reserve) || 0) / 100;
   const items = (e.items || []).filter(it => inVariant(it, variant));
-  const sum = f => items.reduce((n, it) => n + (Number(it[f]) || 0) * rateIn(b, it.role), 0) * k;
+  const sum = f => items.reduce((n, it) => n + (Number(it[f]) || 0) * itemRate(b, it), 0) * k;
   const hours = f => items.reduce((n, it) => n + (Number(it[f]) || 0), 0);
   return { min: sum('min'), max: sum('max'), hmin: hours('min'), hmax: hours('max'), count: items.length };
 }
@@ -5176,11 +5180,11 @@ const estGroups = b => [...new Set((b.estimate?.items || []).map(it => it.group 
 const estK = b => 1 + (Number(b.estimate?.reserve) || 0) / 100;
 function estGroupSum(b, g) {
   const its = (b.estimate?.items || []).filter(it => (it.group || 'Работы') === g && inVariant(it, 'full'));
-  const k = estK(b), f = x => its.reduce((n, it) => n + (Number(it[x]) || 0) * rateIn(b, it.role), 0) * k;
+  const k = estK(b), f = x => its.reduce((n, it) => n + (Number(it[x]) || 0) * itemRate(b, it), 0) * k;
   return { min: f('min'), max: f('max'), hmin: its.reduce((n, it) => n + (Number(it.min) || 0), 0), hmax: its.reduce((n, it) => n + (Number(it.max) || 0), 0) };
 }
 const estRange = (b, t) => `${rub(roundUp(t.min, b.estimate?.round || 1000))} – ${rub(roundUp(t.max, b.estimate?.round || 1000))}`;
-const lineSum = (b, it) => `${rub(it.min * rateIn(b, it.role))} – ${rub(it.max * rateIn(b, it.role))}`;
+const lineSum = (b, it) => Number(it.min) === Number(it.max) ? rub(it.min * itemRate(b, it)) : `${rub(it.min * itemRate(b, it))} – ${rub(it.max * itemRate(b, it))}`;
 
 function bfEstimate(b) {
   const e = b.estimate || {}, items = e.items || [], options = e.options || [];
@@ -5192,7 +5196,9 @@ function bfEstimate(b) {
       <span class="estgrip" aria-hidden="true"></span>
       <div class="estname"><input class="input estn" data-bf="estimate.items.${i}.name" maxlength="200" value="${E(it.name)}" aria-label="Работа">
         <input class="input esthint bfhint" data-bf="estimate.items.${i}.hint" maxlength="400" value="${E(it.hint || '')}" placeholder="Пояснение для клиента: что это и зачем" aria-label="Пояснение для клиента"></div>
-      <div class="estrole">${roleSel(`estimate.items.${i}.role`, it.role)}</div>
+      <div class="estrole">${roleSel(`estimate.items.${i}.role`, it.role)}${it.role === 'cost' ? '' : `<input class="input estrate${Number(it.rate) > 0 ? ' on' : ''}" type="number" min="0" step="50"
+          data-bf="estimate.items.${i}.rate" value="${Number(it.rate) > 0 ? E(it.rate) : ''}" placeholder="${E(num(Math.round(rateIn(b, it.role))))}"
+          title="Своя ставка ₽/ч только для этой строки. Пусто: ставка роли" aria-label="Своя ставка для «${E(it.name)}», ₽ в час">`}</div>
       <div class="esthours"><input class="input" type="number" min="0" max="500" step="0.5" data-bf="estimate.items.${i}.min" value="${E(it.min)}" aria-label="Часов от"><em>–</em><input class="input" type="number" min="0" max="500" step="0.5" data-bf="estimate.items.${i}.max" value="${E(it.max)}" aria-label="Часов до"><small>ч</small></div>
       <div class="estsum" data-sum="${i}">${lineSum(b, it)}</div>
       <select class="input estvar" data-bf="estimate.items.${i}.variant" aria-label="Вариант">${VARIANTS.map(([k, t]) => `<option value="${k}" ${(it.variant || 'both') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -5224,7 +5230,7 @@ function bfEstimate(b) {
       ${items.length ? groups.map(grp).join('')
         : '<div class="card empty"><p class="muted">Работ пока нет: разберите ТЗ с ИИ или добавьте вручную.</p><button class="primary" data-action="bfitemadd" data-g="">+ Работа</button></div>'}
       <details class="esthelp"><summary>Как считается и что значат варианты</summary>
-        <p class="muted">Часы вилкой: от и до. Сумма = часы × ставка роли + запас. «Только полный» — работа, которой нет в облегчённом варианте; «Только базовый» — её замена подешевле.
+        <p class="muted">Часы вилкой: от и до. Сумма = часы × ставка роли + запас. Рядом с ролью можно вписать свою ставку ₽/ч только для этой строки: например, режиссёр дороже оператора в одной смете, а ставки студии не меняются. «Только полный» — работа, которой нет в облегчённом варианте; «Только базовый» — её замена подешевле.
         ${icon('eye', 13)} вшивает работу в стоимость: клиент не увидит её отдельной строкой (ведение, правки, разбор ТЗ), её доля разойдётся по остальным работам.</p></details>
       <section class="estgrp estopts tone-gray">
         <header class="estghead"><div class="estgtoggle"><span class="estgname">Опции для КП</span><small>${options.length ? `${options.length} ${plural(options.length, 'опция', 'опции', 'опций')}, клиент выбирает сам` : 'дополнительно к основной смете'}</small></div></header>
@@ -5277,7 +5283,8 @@ function bfPlan(b) {
   const days = planDays(b);
   return `<div class="card"><div class="head" style="margin:0 0 6px"><h2 style="margin:0">План работ</h2>
       <div><label for="bfstart" class="muted">Старт</label> <input class="input" id="bfstart" type="date" data-bf="kp.start" value="${E(start)}"></div></div>
-    <p class="muted">Дни — рабочие. Даты считаются от старта без выходных и попадают в КП.</p>
+    <p class="muted">Дни — рабочие. Даты считаются от старта без выходных${b.kp?.hide_plan ? '. План только для студии: в КП его нет' : ' и попадают в КП'}.</p>
+    <label class="check bfhideplan"><input type="checkbox" data-bf="kp.hide_plan" ${b.kp?.hide_plan ? 'checked' : ''}> Не показывать клиенту этапы и сроки</label>
     ${(b.plan || []).length ? `<ol class="bfplan">${b.plan.map((s, i) => `<li>
       <div class="bfplanrow"><input class="input" data-bf="plan.${i}.stage" maxlength="150" value="${E(s.stage)}" aria-label="Этап">
         <input class="input bfdays" type="number" min="1" max="60" data-bf="plan.${i}.days" value="${E(s.days)}" aria-label="Рабочих дней">
@@ -5340,14 +5347,20 @@ function bfKp(b) {
       <textarea class="input" id="kprefs" data-bf="kp.refs" maxlength="3000" rows="4">${E(k.refs)}</textarea>
       <label for="kpterms">Условия</label><textarea class="input" id="kpterms" data-bf="kp.terms" maxlength="2000" rows="3">${E(k.terms)}</textarea>
       <p class="muted">Подсказка из сметы: полный — ${rub(suggested(b, 'full'))}${hasBase(b) ? `, базовый — ${rub(suggested(b, 'base'))}` : ''} (середина вилки с запасом).</p>
-      <div class="kplinkbox"><div><b>${icon('link', 16)} КП-ссылка</b>
-          <small class="muted">${b.kp?.share_token ? 'Опубликовано — клиент видит страницу с примерами, сметой и сроками' : 'Страница для клиента: примеры, смета, сроки, кнопка «Позвонить». Откроет — придёт уведомление в Telegram'}</small></div>
-        <button class="primary" data-action="bfshare">${b.kp?.share_token ? 'Ссылка и примеры' : 'Сделать КП-ссылку'}</button></div>
+      <div class="kplinkbox${kpStale(b) ? ' stale' : ''}" id="kplinkbox">${kpLinkBox(b)}</div>
       <div class="formactions"><button class="primary" data-action="kpprint">${icon('download', 15)} Сохранить PDF</button>
         <button data-action="bfxlsx">${icon('download', 15)} Смета в Excel</button>
         <button data-action="kpsent" ${b.kp?.sent_on ? 'disabled' : ''}>${b.kp?.sent_on ? `КП отправлено ${E(shortDate(b.kp.sent_on))}` : 'Отметить: КП отправлено'}</button></div></div>
     <div class="card kppreview"><div class="kpdoc">${kpHtml(b)}</div></div>
   </div>`;
+}
+
+function kpLinkBox(b) {
+  const stale = kpStale(b);
+  return `<div><b>${icon('link', 16)} КП-ссылка</b>
+      <small class="${stale ? 'kpstaletext' : 'muted'}">${stale ? 'Бриф меняли после публикации: клиент видит старую версию. Обновите страницу'
+        : b.kp?.share_token ? 'Опубликовано: клиент видит страницу с примерами и сметой' : 'Страница для клиента: примеры, смета, сроки, кнопка «Позвонить». Откроет — придёт уведомление в Telegram'}</small></div>
+    <button class="primary" data-action="bfshare">${stale ? `${icon('refresh', 15)} Обновить у клиента` : b.kp?.share_token ? 'Ссылка и примеры' : 'Сделать КП-ссылку'}</button>`;
 }
 
 function kpHtml(b) {
@@ -5372,7 +5385,7 @@ function kpHtml(b) {
       ${k.base ? `<tr><td><b>Базовый вариант${b.kp?.label_base ? `: ${E(b.kp.label_base)}` : ''}</b>${onlyFull.length ? `<br><small>Без: ${E(onlyFull.join('; '))}${onlyBase.length ? `. Вместо этого: ${E(onlyBase.join('; '))}` : ''}</small>` : ''}</td><td class="kpprice">${rub(k.base)}</td></tr>` : ''}
       ${(e.options || []).filter(o => o.name).map(o => `<tr><td>Дополнительно: ${E(o.name)}${o.why ? `<br><small>${E(o.why)}</small>` : ''}</td><td class="kpprice">+ ${rub(optionPrice(b, o))}</td></tr>`).join('')}
     </tbody></table></section>
-    ${dates.length ? `<section><h2>Этапы и сроки</h2><table class="kptable"><tbody>${dates.map((s, i) => `<tr><td><b>${i + 1}. ${E(s.stage)}</b>${s.result ? `<br><small>${E(s.result)}</small>` : ''}</td>
+    ${dates.length && !b.kp?.hide_plan ? `<section><h2>Этапы и сроки</h2><table class="kptable"><tbody>${dates.map((s, i) => `<tr><td><b>${i + 1}. ${E(s.stage)}</b>${s.result ? `<br><small>${E(s.result)}</small>` : ''}</td>
       <td class="kpprice">${s.days ? `${s.days} ${plural(Number(s.days), 'рабочий день', 'рабочих дня', 'рабочих дней')}` : ''}</td></tr>`).join('')}</tbody></table>
       <p><b>Итого: около ${planDays(b)} ${plural(planDays(b), 'рабочего дня', 'рабочих дней', 'рабочих дней')}</b></p></section>` : ''}
     <section><h2>Условия</h2><ul>
@@ -5433,7 +5446,7 @@ function estimateDoc(b) {
   // их доля уходит в остальные работы, итог не меняется
   const items = all.some(it => !it.fold) ? all.filter(it => !it.fold) : all;
   const two = !!k.base && hasBase(b);
-  const weight = it => ((Number(it.min) || 0) + (Number(it.max) || 0)) / 2 * rateIn(b, it.role);
+  const weight = it => ((Number(it.min) || 0) + (Number(it.max) || 0)) / 2 * itemRate(b, it);
   const split = (list, price, out = new Map()) => {
     const w = list.reduce((n, it) => n + weight(it), 0) || 1;
     let left = price;
@@ -5536,13 +5549,32 @@ function kpShareData(b) {
     deliverables: deliverables.map(x => ({ name: x.name, details: x.details || '' })),
     estimate: { two: d.two, subtotals: d.subtotals, base: d.k.base, full: d.k.full, labels: { base: b.kp?.label_base || '', full: b.kp?.label_full || '' },
       groups: d.groups.map(g => ({ name: g.name, rows: g.rows, sum: g.sum })), options: d.options },
-    terms: d.terms, days: planDays(b),
-    plan: planDates(b, b.kp?.start || dayShift(3)).map(s => ({ stage: s.stage, result: s.result || '', days: Number(s.days) || 0, from: s.from, to: s.to })),
+    // «Не показывать этапы и сроки»: план остаётся у студии, клиент его не видит
+    terms: d.terms, days: b.kp?.hide_plan ? 0 : planDays(b), noplan: !!b.kp?.hide_plan,
+    plan: b.kp?.hide_plan ? [] : planDates(b, b.kp?.start || dayShift(3)).map(s => ({ stage: s.stage, result: s.result || '', days: Number(s.days) || 0, from: s.from, to: s.to })),
     refs: refLines(k.refs), why: KP_WHY, contact: k.contact, phone: k.phone,
     cover: b.kp?.cover || '',
     media: (b.kp?.media || []).map(m => ({ url: m.url, kind: m.kind, caption: m.caption || '', group: m.group || '', ...(m.poster ? { poster: m.poster } : {}) }))
   };
 }
+
+// Отпечаток страницы КП: видит ли клиент то же, что сейчас в брифе. Дата
+// предложения и даты этапов (они сдвигаются каждый день от «старта») в него
+// не входят. jsonb переставляет ключи, поэтому строка — с отсортированными ключами.
+const stableStr = v => Array.isArray(v) ? `[${v.map(stableStr).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + stableStr(v[k])).join(',')}}`
+  : JSON.stringify(v ?? null);
+function kpSnapHash(data) {
+  const d = { ...data, plan: (data.plan || []).map(({ from, to, ...s }) => s) };
+  delete d.date;
+  const s = stableStr(d);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
+const kpFingerprint = b => kpSnapHash(kpShareData(b));
+// ссылка есть, а бриф после публикации меняли — клиент видит старую версию
+const kpStale = b => !!(b.kp?.share_token && b.kp?.share_hash && b.kp.share_hash !== kpFingerprint(b));
 
 // ---- Проверка КП перед отправкой: правила владельцев для текстов клиенту.
 // Длинное тире «—» в текстах клиенту не ставим: в определениях — двоеточие,
@@ -5637,7 +5669,7 @@ function briefAudit(b) {
     const aiJob = /нейросет|ии-|\bии\b|генерац|ai[- ]|midjourney|kling|seedance|sora|veo/i.test([b.source_text, b.title, a.summary, ...items.map(it => it.name)].join(' '));
     if (aiJob && !items.some(it => it.role === 'cost')) add('warn', 'Смета', 'Проект с ИИ-генерацией, а строки расходов на сервисы и подписки нет', 'estimate');
     if (!items.some(it => it.role === 'pm') && items.length >= 4) add('warn', 'Смета', 'Нет ведения проекта: созвоны, согласования и переписка тоже время', 'estimate');
-    const full = briefTotals(b, 'full'), hidden = items.filter(it => it.fold && inVariant(it, 'full')).reduce((n, it) => n + ((Number(it.min) + Number(it.max)) / 2) * rateIn(b, it.role), 0);
+    const full = briefTotals(b, 'full'), hidden = items.filter(it => it.fold && inVariant(it, 'full')).reduce((n, it) => n + ((Number(it.min) + Number(it.max)) / 2) * itemRate(b, it), 0);
     if (full.max && hidden / ((full.min + full.max) / 2 / (1 + res / 100)) > .4) add('warn', 'Смета', 'Больше 40% стоимости «вшито» в другие строки: клиенту будет непонятно, за что цена', 'estimate');
     if (!errs) add('ok', 'Смета', `Смета в порядке: ${items.length} ${plural(items.length, 'работа', 'работы', 'работ')}`, 'estimate');
   }
@@ -5760,7 +5792,7 @@ function kpMessage(b, link) {
   const qs = (b.questions || []).filter(q => q.status !== 'ответ' && !String(q.answer || '').trim()).map(q => dashFix(q.q));
   const lines = [
     `${first ? `${first}, добрый` : 'Добрый'} день!`, '',
-    `Подготовили предложение. Всё собрали на одной странице: ${examples}смету, этапы и сроки.`, link, '',
+    `Подготовили предложение. Всё собрали на одной странице: ${examples}${b.kp?.hide_plan ? 'смету и условия' : 'смету, этапы и сроки'}.`, link, '',
     `${e.two ? 'Посчитали два варианта. Чем они отличаются, расписали на странице' : 'Посчитали стоимость по строкам'}${hinted ? `${e.two ? ', а' : ','} у каждой строки сметы есть пояснение` : ''}. Это предварительный расчёт по ТЗ: после ваших ответов уточним его. Смету там же можно скачать в PDF или Excel.`,
     ...(qs.length ? ['', 'Чтобы точнее спланировать работу, подскажите, пожалуйста:', ...qs.map((q, i) => `${i + 1}. ${q}`)] : [])
   ];
@@ -5774,12 +5806,18 @@ async function kpShareModal(b) {
   const kp = (b.kp ||= {}), media = (kp.media ||= []);
   let info = null;
   if (kp.share_token) { try { info = await api.kpShareGet(kp.share_token); } catch (e) { info = null; } }
+  // Сверяем страницу клиента с брифом по самому снимку: так видно и правки,
+  // сделанные до появления отпечатка, и правки снимка мимо программы.
+  const livePrint = info?.data ? kpSnapHash(info.data) : '';
+  const stale = !!(kp.share_token && livePrint && livePrint !== kpFingerprint(b));
+  if (livePrint && kp.share_hash !== livePrint) { kp.share_hash = livePrint; queueBriefSave(b); }
   const views = info?.views ? `открывали ${info.views} ${plural(info.views, 'раз', 'раза', 'раз')}, последний — ${ago(info.last_view_at)}` : 'ещё не открывали';
   modal(`<h2>КП-ссылка для клиента</h2>
     ${kp.share_token ? `<div class="kplinkrow"><input class="input" id="kplink" readonly value="${E(kpLink(kp.share_token))}">
         <button data-action="kpcopy">${icon('copy', 15)} Скопировать</button>
         <a class="btnlink" href="${E(kpLink(kp.share_token, true))}" target="_blank" rel="noopener">${icon('external', 15)} Открыть</a></div>
       <p class="muted">${icon('eye', 14)} Клиент ${E(views)}. Когда откроет, придёт сообщение в Telegram служебного бота.</p>
+      ${stale ? `<div class="notice kpstale">${icon('refresh', 15)} <span><b>Клиент видит старую версию.</b> Бриф меняли после публикации: смету, тексты или примеры. Нажмите «Обновить страницу» внизу.</span></div>` : ''}
       <div class="kpvalid">${(() => { const k = kpData(b), until = localDate(Date.parse(k.date + 'T00:00:00') + k.valid * 864e5), late = until < today();
         return `<span class="${late ? 'minus' : ''}">${icon('time', 14)} ${late ? `Срок истёк ${E(shortDate(until))}: клиент видит «Предложение устарело» и кнопку «Обновить предложение»` : `Действует до ${E(shortDate(until))}. Клиент дату не видит; после срока увидит «Обновить предложение»`}</span>
         <label>Срок <select id="kpvalid">${[7, 14, 30, 45, 60].map(n => `<option value="${n}" ${n === k.valid ? 'selected' : ''}>${n} дней</option>`).join('')}</select></label>
@@ -5866,7 +5904,9 @@ async function kpShareModal(b) {
       flushPendingBrief();
       kp.share_token ||= shareToken();
       kp.date = today();   // обновили страницу — предложение от сегодняшнего числа
-      await api.kpSharePut({ token: kp.share_token, brief_id: b.id, data: kpShareData(b) });
+      const data = kpShareData(b);
+      await api.kpSharePut({ token: kp.share_token, brief_id: b.id, data });
+      kp.share_hash = kpSnapHash(data);
       kpStats.at = 0;   // в списке брифов статус ссылки обновится сразу
       await saveBriefNow(b, 'КП-ссылка обновлена');
       await copyText(kpLink(kp.share_token), 'Ссылка на КП скопирована — отправьте клиенту');
@@ -5978,6 +6018,12 @@ function onBriefInput(e) {
   const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? 0 : Number(el.value)) : el.type === 'date' ? (el.value || null)
     : ['estimate.round', 'estimate.rate_k'].includes(el.dataset.bf) ? Number(el.value) : el.value;
   setPath(b, el.dataset.bf, v);
+  // своя ставка строки подсвечена; при смене роли подсказка — ставка новой роли
+  if (/^estimate\.items\.\d+\.rate$/.test(el.dataset.bf)) el.classList.toggle('on', Number(v) > 0);
+  if (/^estimate\.items\.\d+\.role$/.test(el.dataset.bf)) {
+    const r = el.closest('.estrole')?.querySelector('.estrate');
+    if (r) r.placeholder = num(Math.round(rateIn(b, v)));
+  }
   // сменили ставки для клиента — цены в КП идут за сметой, иначе КП останется по старым
   if (el.dataset.bf === 'estimate.rate_k') {
     const kp = (b.kp ||= {});

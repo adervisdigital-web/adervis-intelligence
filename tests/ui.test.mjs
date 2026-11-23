@@ -306,7 +306,7 @@ const fake = (seedData) => {
       return { path: `${briefId}/${file.name}`, url: 'https://x.supabase.co/storage/v1/object/public/kp-media/' + encodeURIComponent(briefId + '/' + file.name) };
     },
     async removeKpMedia(paths) { window.__KPREMOVED__ = paths; },
-    async kpShareGet(token) { return (window.__KPSHARES__ || {})[token] ? { token, views: 2, last_view_at: now(), first_view_at: now(), ...(window.__KPCHOICE__ ? { choice: window.__KPCHOICE__, chosen_at: now() } : {}), ...(window.__KPENG__ ? { engagement: window.__KPENG__ } : {}) } : null; },
+    async kpShareGet(token) { return (window.__KPSHARES__ || {})[token] ? { token, data: clone(window.__KPSHARES__[token].data), views: 2, last_view_at: now(), first_view_at: now(), ...(window.__KPCHOICE__ ? { choice: window.__KPCHOICE__, chosen_at: now() } : {}), ...(window.__KPENG__ ? { engagement: window.__KPENG__ } : {}) } : null; },
     async kpShareList() { return Object.values(window.__KPSHARES__ || {}).map(r => ({ token: r.token, brief_id: r.brief_id, views: window.__KPVIEWS__ || 0, last_view_at: now(), choice: window.__KPCHOICE__ || null })); },
     async kpSharePut(row) { (window.__KPSHARES__ ||= {})[row.token] = clone(row); return { token: row.token, views: 0 }; },
     async user() { return session ? { email: session } : null; },
@@ -2270,12 +2270,31 @@ await page.fill('#ratef input[name=rate1]', '2000');
 await page.click('#ratef button.primary');
 await page.waitForFunction(() => window.__STATE__.studio_rates.find(r => r.id === 'motion').rate === 2000);
 check('новая ставка сразу пересчитала смету', norm(await page.textContent('#bftotals')).includes('155 000 ₽'), norm(await page.textContent('#bftotals')));
+// своя ставка строки: только эта строка, ставки студии не меняются
+const sum0 = await page.textContent('[data-sum="0"]');
+await page.fill('[data-bf="estimate.items.0.rate"]', '5000');
+await page.waitForFunction(() => document.querySelector('[data-sum="0"]').textContent.replace(/\s/g, '').includes('200000₽'));
+check('своя ставка строки пересчитывает её сумму и подсвечена', await page.$eval('[data-bf="estimate.items.0.rate"]', x => x.classList.contains('on'))
+  && await page.evaluate(() => window.__STATE__.studio_rates.find(r => r.id === 'motion').rate === 2000));
+await page.fill('[data-bf="estimate.items.0.rate"]', '');
+await page.waitForFunction(s => document.querySelector('[data-sum="0"]').textContent === s, sum0);
+check('пустая своя ставка — снова ставка роли', norm(await page.textContent('#bftotals')).includes('155 000 ₽'), norm(await page.textContent('#bftotals')));
 
 await page.click('[data-action=bftab][data-id=plan]');
 await page.fill('#bfstart', '2026-11-02');
 await page.fill('[data-bf="plan.1.days"]', '10');
 await page.waitForFunction(() => document.querySelector('#bfplantotal').textContent.includes('15 рабочих дней'));
 check('план: рабочие дни от старта без выходных', norm(await page.textContent('[data-plan="1"]')).includes('9 нояб.') && norm(await page.textContent('[data-plan="1"]')).includes('20 нояб.'), await page.textContent('[data-plan="1"]'));
+// план только для студии: в КП нет этапов и сроков, сам план на месте
+await page.check('[data-bf="kp.hide_plan"]');
+await page.click('[data-action=bftab][data-id=kp]');
+check('«Не показывать клиенту этапы и сроки» убирает их из КП', !(await page.textContent('.kppreview')).includes('Этапы и сроки')
+  && (await state()).briefs[0].plan.length > 0);
+await page.click('[data-action=bftab][data-id=plan]');
+await page.uncheck('[data-bf="kp.hide_plan"]');
+await page.click('[data-action=bftab][data-id=kp]');
+check('и возвращает обратно', (await page.textContent('.kppreview')).includes('Этапы и сроки'));
+await page.click('[data-action=bftab][data-id=plan]');
 
 await page.click('[data-action=bftab][data-id=kp]');
 const kp = norm(await page.textContent('.kppreview'));
@@ -2329,7 +2348,26 @@ check('КП-ссылка: сообщение клиенту по образцу 
 await page.click('[data-action=kpmsgcopy]');
 check('КП-ссылка: «Скопировать сообщение» кладёт текст в буфер', (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r/g, '') === kpMsg.replace(/\r/g, ''));
 await page.screenshot({ path: path.join(OUT, 'intel-kp-share.png') });
+check('КП-ссылка: сразу после публикации клиент видит актуальную версию', !(await page.$('#modal .kpstale')));
 await page.click('#modal [data-action=close]');
+// бриф поменяли после публикации — Hub говорит, что у клиента старая версия
+const introWas = await page.inputValue('#kpintro');
+await page.click('[data-action=bftab][data-id=estimate]');
+await page.click('[data-action=bftab][data-id=kp]');
+check('КП-ссылка без правок не помечена устаревшей', !(await page.$('#kplinkbox.stale')));
+await page.fill('#kpintro', introWas + ' Новая фраза.');
+await page.click('[data-action=bftab][data-id=estimate]');
+await page.click('[data-action=bftab][data-id=kp]');
+check('правка брифа после публикации: «клиент видит старую версию» и кнопка «Обновить у клиента»', !!(await page.$('#kplinkbox.stale'))
+  && (await page.textContent('#kplinkbox')).includes('Обновить у клиента'));
+await page.click('[data-action=bfshare]');
+await page.waitForSelector('#modal .kpstale');
+check('в окне ссылки то же предупреждение', true);
+await page.click('#modal [data-action=close]');
+await page.fill('#kpintro', introWas);
+await page.click('[data-action=bftab][data-id=estimate]');
+await page.click('[data-action=bftab][data-id=kp]');
+check('вернули текст — предупреждение ушло', !(await page.$('#kplinkbox.stale')));
 
 
 // сама страница КП у клиента: на компьютере и на телефоне
