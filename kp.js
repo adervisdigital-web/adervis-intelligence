@@ -13,6 +13,40 @@
   })();
   const preview = params.get('p') === '1' || team;
 
+  // supabase.co стоит за Cloudflare, а его в России режут: у клиента страница
+  // грузилась минутами (К2, 03.12.2026). Поэтому данные и медиа идут через наш
+  // сервер (cfg.kpRelay, он ходит к Supabase через зарубежный узел). Если наш
+  // сервер не ответил, сами переходим на прямой адрес: страница не должна
+  // зависеть от одного пути.
+  const DIRECT = cfg.supabaseUrl;
+  const RELAY = cfg.kpRelay || '';
+  let base = RELAY || DIRECT;
+  const STORE = '/storage/v1/object/public/kp-media/';
+  const fnInit = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey }, body });
+  async function callKp(body) {
+    if (base !== DIRECT) {
+      try {
+        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 9000);
+        const r = await fetch(`${base}/functions/v1/kp`, { ...fnInit(body), signal: ctl.signal });
+        clearTimeout(tm);
+        if (r.status < 500) return r;
+      } catch { /* наш сервер недоступен: идём напрямую */ }
+      base = DIRECT;
+    }
+    return fetch(`${DIRECT}/functions/v1/kp`, fnInit(body));
+  }
+  // адреса медиа из снимка КП: на наш сервер, если он ответил
+  const viaRelay = data => base === DIRECT ? data : JSON.parse(JSON.stringify(data).split(DIRECT + STORE).join(base + STORE));
+  // картинка или ролик не пришли через наш сервер: берём напрямую
+  document.addEventListener('error', ev => {
+    const t = ev.target;
+    if (!RELAY || !t || !/^(IMG|VIDEO|SOURCE)$/.test(t.tagName)) return;
+    const src = t.getAttribute('src') || '';
+    if (!src.startsWith(RELAY)) return;
+    t.setAttribute('src', DIRECT + src.slice(RELAY.length));
+    if (t.tagName === 'VIDEO') { const p = t.getAttribute('poster') || ''; if (p.startsWith(RELAY)) t.setAttribute('poster', DIRECT + p.slice(RELAY.length)); }
+  }, true);
+
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rub = n => Math.round(Number(n) || 0).toLocaleString('ru-RU') + ' ₽';
   const day = (iso, opts = { day: 'numeric', month: 'long' }) => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('ru-RU', opts) : '';
@@ -166,9 +200,7 @@
       } catch (e) { btn.disabled = false; btn.textContent = 'Запросить счёт'; err.textContent = e.message; }
     });
     const post = async payload => {
-      const r = await fetch(`${cfg.supabaseUrl}/functions/v1/kp`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey }, body: JSON.stringify({ token, preview, ...payload })
-      });
+      const r = await callKp(JSON.stringify({ token, preview, ...payload }));
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || 'Не отправилось. Проверьте интернет и попробуйте ещё раз или позвоните нам.');
       return j;
@@ -454,7 +486,7 @@
       const body = JSON.stringify({ token, action: 'track', visit, sec: s.sec, seen: [...s.seen], video: { played: s.played, ended: s.ended }, events: [...s.events], variant: s.variant });
       if (body === sentBody) return;
       sentBody = body; lastSent = s.sec;
-      fetch(`${cfg.supabaseUrl}/functions/v1/kp`, { method: 'POST', keepalive, headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey }, body }).catch(() => {});
+      fetch(`${base}/functions/v1/kp`, { ...fnInit(body), keepalive }).catch(() => {});
     };
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -485,14 +517,11 @@
   async function load() {
     if (!token) { fail('Ссылка неполная', 'Проверьте, что скопировали её целиком.'); return; }
     try {
-      const r = await fetch(`${cfg.supabaseUrl}/functions/v1/kp`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey },
-        body: JSON.stringify({ token, preview })
-      });
+      const r = await callKp(JSON.stringify({ token, preview }));
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.data) { fail('Предложение недоступно', j.error || 'Попробуйте открыть ссылку ещё раз.'); return; }
-      if (j.closed) { renderClosed(j.data); return; }
-      render(j.data);
+      if (j.closed) { renderClosed(viaRelay(j.data)); return; }
+      render(viaRelay(j.data));
     } catch { fail('Нет связи', 'Проверьте интернет и обновите страницу.'); }
   }
   function fail(title, text) { root.innerHTML = `<div class="kp-error"><h1>${E(title)}</h1><p>${E(text)}</p></div>`; }
