@@ -1840,6 +1840,20 @@ html[data-theme=dark] .dlgava{color:color-mix(in srgb,var(--ch,var(--gold)) 70%,
 .bfpulse .metric .mlabel{color:color-mix(in srgb,var(--acc) 70%,var(--ink))}
 html[data-theme=dark] .bfpulse .metric .mlabel{color:var(--acc)}
 .bfgrid{align-items:stretch}
+/* полки списка брифов: «Молчат» и «Закрытые» — свёрнуты, тише основного списка */
+.bfshelf{margin-top:22px;border-top:1px solid var(--line);padding-top:6px}
+.bfshelf>summary{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-height:44px;padding:8px 0;cursor:pointer;list-style:none}
+.bfshelf>summary::-webkit-details-marker{display:none}
+.bfshelf>summary::before{content:'';width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:4px;transition:transform .2s;align-self:center}
+.bfshelf[open]>summary::before{transform:rotate(45deg)}
+.bfshelf>summary b{font-size:16px}
+.bfshelfn{font-size:12px;padding:1px 8px;border-radius:99px;background:var(--bg);color:var(--muted);font-weight:600}
+.bfshelf>summary small{flex-basis:100%;padding-left:16px}
+.bfshelf>.bfgrid{margin-top:8px}
+.bfcard.silent{border-top-color:var(--line)}
+.bfcard.silent .bfprice b{color:var(--muted)}
+.bfsilentrow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.bfsilentrow .linkbtn{min-height:36px}
 .bfcard{display:grid;gap:10px;align-content:start;border-top:3px solid var(--acc)}
 .bfcard .lhead h2{margin:2px 0 0;font-size:17px;line-height:1.25}
 .bfsteps{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}

@@ -3299,7 +3299,7 @@ function renderHome() {
   const focus = queue[0], rest = queue.slice(1, 4);
 
   // деньги в работе: КП по шагам цепочки
-  const open = db.briefs.filter(b => PIPE_STAGES.some(([st]) => st === b.stage));
+  const open = db.briefs.filter(b => !briefSilent(b) && PIPE_STAGES.some(([st]) => st === b.stage));
   const bySt = PIPE_STAGES.map(([st, label]) => { const list = open.filter(b => b.stage === st); return { st, label, n: list.length, sum: list.reduce((n, b) => n + kpPrice(b), 0) }; });
   const total = bySt.reduce((n, x) => n + x.sum, 0);
   const won = db.briefs.filter(b => b.stage === 'Сделка' && daysAgo(b.updated_at || b._at) <= 30);
@@ -4913,19 +4913,25 @@ function renderBriefs() {
       <button data-action="bflinks">${icon('send', 15)} Бриф клиенту</button>
       <button class="primary" data-action="bfnew">+ Бриф</button></div>`);
   const chain = `<ol class="bfchain">${BRIEF_STAGES.map((s, i) => `<li><b>${i + 1}</b>${s}</li>`).join('')}</ol>`;
-  const list = [...db.briefs].sort((a, c) => (a.stage === 'Сделка' || a.stage === 'Отказ') - (c.stage === 'Сделка' || c.stage === 'Отказ')
-    || String(c._at || '').localeCompare(String(a._at || '')));
-  const open = list.filter(x => !['Сделка', 'Отказ'].includes(x.stage));
+  const list = [...db.briefs].sort((a, c) => String(c._at || '').localeCompare(String(a._at || '')));
+  const open = list.filter(x => !BRIEF_DONE.includes(x.stage) && !briefSilent(x));
+  const silent = list.filter(briefSilent), done = list.filter(x => BRIEF_DONE.includes(x.stage));
+  const shelf = (key, title, hint, items) => items.length ? `<details class="bfshelf" data-shelf="${key}"${shelfOpen.has(key) ? ' open' : ''}>
+    <summary><b>${title}</b><span class="bfshelfn">${items.length}</span><small class="muted">${hint}</small></summary>
+    <div class="grid three bfgrid">${items.map(briefCard).join('')}</div></details>` : '';
   const kpSum = open.reduce((n, x) => n + (Number(x.kp?.price_full) || suggested(x, 'full')), 0);
   const lateN = open.filter(x => x.next_on && x.next_on < today()).length;
   const pulse = list.length ? `<section class="leadstats bfpulse" aria-label="Брифы в цифрах">
     ${[['В работе', open.length, 'брифов на шагах до сделки', 'gold'],
        ['Сумма КП в работе', kpSum ? num(kpSum) + ' ₽' : '<span class="vnone">нет сумм</span>', 'по ценам из КП или середине сметы', 'violet'],
        ['Просрочено шагов', lateN, lateN ? 'начните с них' : 'всё в срок', lateN ? 'red' : 'green'],
-       ['Сделок', list.filter(x => x.stage === 'Сделка').length, `отказов: ${list.filter(x => x.stage === 'Отказ').length}`, 'green']]
+       ['Сделок', list.filter(x => x.stage === 'Сделка').length, `отказов: ${list.filter(x => x.stage === 'Отказ').length}${silent.length ? ` · молчат: ${silent.length}` : ''}`, 'green']]
       .map(([a, b, c, tone]) => `<div class="metric tone-${tone}"><small>${a}</small><b class="value">${b}</b><span>${c}</span></div>`).join('')}
   </section>` : '';
-  return head + (list.length ? '' : chain) + pulse + (list.length ? `<div class="grid three bfgrid">${list.map(briefCard).join('')}</div>`
+  const shelves = shelf('silent', 'Молчат', 'КП получили и не отвечают. Не напоминаем, в сумму работы не входят', silent)
+    + shelf('done', 'Закрытые', 'Сделки и отказы', done);
+  return head + (list.length ? '' : chain) + pulse + (list.length ? (open.length ? `<div class="grid three bfgrid">${open.map(briefCard).join('')}</div>`
+      : '<div class="card empty"><h2>Все брифы на полках</h2><p>В работе пусто: ниже те, кто молчит, и закрытые.</p></div>') + shelves
     : `<div class="card empty"><h2>Брифов пока нет</h2><p>Пришло ТЗ? Нажмите «+ Бриф», вставьте текст или загрузите .docx — разбор разложит его на работы и вопросы, приложение посчитает вилку по вашим ставкам.</p></div>`);
 }
 
@@ -4982,16 +4988,39 @@ function crmNote(b) {
   </div>`;
 }
 
+// «Молчат»: клиент получил КП и не отвечает. Бриф уходит на полку внизу списка:
+// напоминаний нет, сумма не считается «в работе». Это не отказ: вернуть можно
+// одной кнопкой, и бриф продолжит с того же шага. Метка — kp.silent_on (дата;
+// в снимок КП-страницы не входит), заявка в воронке — «Пропало», «Не отвечает».
+const BRIEF_DONE = ['Сделка', 'Отказ'];
+const briefSilent = b => !!b.kp?.silent_on && !BRIEF_DONE.includes(b.stage);
+async function setBriefSilent(b, on) {
+  if (b.id === briefView.id) flushPendingBrief();
+  b.kp = { ...(b.kp || {}) };
+  if (on) { b.kp.silent_on = today(); b.next_on = null; b.next_step = 'Молчит, не напоминаем'; }
+  else { delete b.kp.silent_on; b.next_on = today(); b.next_step = 'Написать клиенту'; }
+  await saveBriefNow(b, on ? 'Убрано в «Молчат»: напоминаний не будет, сумма не в работе' : 'Бриф снова в работе, шаг на сегодня');
+  syncLead(b, on ? { status: 'Пропало', lost_reason: 'Не отвечает', next_step: '', next_on: null }
+    : { status: 'КП отправлено', lost_reason: '', next_step: 'Написать клиенту', next_on: today() });
+}
+// открытые полки списка брифов помним между перерисовками
+const shelfOpen = new Set();
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (d.matches?.('.bfshelf')) d.open ? shelfOpen.add(d.dataset.shelf) : shelfOpen.delete(d.dataset.shelf);
+}, true);
+
 // Карточка брифа: шаг цепочки полосой, сумма КП, срок шага и наполненность.
 const BRIEF_TONE = { 'Разбор': 'sky', 'Вопросы': 'sky', 'Расчёт': 'gold', 'КП': 'gold', 'Переговоры': 'violet', 'Сделка': 'green', 'Отказ': 'red' };
 function briefCard(x) {
-  const closed = ['Сделка', 'Отказ'].includes(x.stage);
+  const silent = briefSilent(x);
+  const closed = BRIEF_DONE.includes(x.stage) || silent;
   const idx = BRIEF_STAGES.indexOf(x.stage);
   const t = briefTotals(x, 'full'), r = x.estimate?.round || 1000;
   const price = Number(x.kp?.price_full) || 0;
   const qs = x.questions || [], answered = qs.filter(q => q.status === 'ответ').length;
   const late = !closed && x.next_on && x.next_on < today(), now = !closed && x.next_on === today();
-  return `<article class="card click bfcard tone-${BRIEF_TONE[x.stage] || 'gold'}" tabindex="0" role="button" data-brief="${E(x.id)}">
+  return `<article class="card click bfcard tone-${BRIEF_TONE[x.stage] || 'gold'}${silent ? ' silent' : ''}" tabindex="0" role="button" data-brief="${E(x.id)}">
     <button class="cardx" data-action="bfdel" data-id="${E(x.id)}" aria-label="Удалить бриф «${E(x.title)}»" title="Удалить">${icon('delete', 15)}</button>
     <div class="lhead"><span class="lavatar">${E(initials(x.client || x.title))}</span>
       <div><small class="muted">${E(x.client || 'Клиент не указан')}${x.crm_id ? ' · <span class="crmtag">из CRM</span>' : ''}</small><h2>${E(x.title)}</h2></div></div>
@@ -5003,6 +5032,8 @@ function briefCard(x) {
       : t.count ? `<b>${rub(roundUp(t.min, r))} – ${rub(roundUp(t.max, r))}</b><small class="muted">вилка по смете</small>` : '<small class="muted">смета ещё не посчитана</small>'}</div>
     ${kpBadge(x)}
     ${crmChip(x)}
+    ${silent ? `<div class="bfsilentrow"><span class="lnext">${icon('time', 12)} молчит с ${E(shortDate(x.kp.silent_on))}</span>
+      <button class="linkbtn" data-action="bfrevive" data-id="${E(x.id)}">Вернуть в работу</button></div>` : ''}
     ${x.next_step && !closed ? `<span class="lnext ${late ? 'late' : now ? 'now' : ''}">${icon('time', 12)} ${late ? 'просрочено' : now ? 'сегодня' : x.next_on ? E(shortDate(x.next_on)) : 'без даты'} · ${E(x.next_step.slice(0, 60))}</span>` : ''}
     <div class="bfmeta">${qs.length ? `<span title="Вопросы клиенту">${icon('chat', 14)} ${answered}/${qs.length}</span>` : ''}
       ${t.count ? `<span title="Работ в смете">${icon('estimate', 14)} ${t.count}</span>` : ''}
@@ -5022,6 +5053,9 @@ function renderBrief(b) {
       <small id="bfsaved" class="muted" aria-live="polite"></small></p></div></div>
       <div class="headactions"><button data-action="bfvoice" ${briefVoice.busy ? 'disabled' : ''} title="Короткое голосовое: что за клиент и что дальше">${icon('sound', 15)} ${briefVoice.busy && briefVoice.id === b.id ? 'Записываю… до минуты' : 'Голосовая сводка'}</button>
         <button class="${!b.crm_deal_id && ['Переговоры', 'Сделка'].includes(b.stage) ? 'primary' : ''}" data-action="bfcrmpush" title="В CRM — только клиентов, готовых платить">${icon('upload', 15)} ${b.crm_deal_id ? 'Обновить в CRM' : 'В ADERVIS CRM'}</button>
+        ${BRIEF_DONE.includes(b.stage) ? '' : briefSilent(b)
+          ? `<button data-action="bfrevive" title="Клиент ответил или пора написать снова: бриф вернётся в работу с шагом на сегодня">${icon('back', 15)} Вернуть в работу</button>`
+          : `<button data-action="bfsilent" title="Клиент не отвечает: убрать на полку «Молчат», без напоминаний и вне суммы в работе">${icon('time', 15)} Молчит</button>`}
         <button data-action="bfedit" class="bfeditbtn">${icon('edit', 15)} <span>Изменить</span></button></div></div>
     ${briefVoice.id === b.id && (briefVoice.url || briefVoice.error) ? voiceCard() : ''}
     ${crmNote(b)}
@@ -6224,6 +6258,12 @@ async function briefAction(btn) {
   const b = db.briefs.find(x => x.id === briefView.id);
   const a = btn.dataset.action, i = Number(btn.dataset.id);
   if (a === 'bfdel') { delBrief(btn.dataset.id); return; }
+  // полка «Молчат»: кнопка есть и на карточке в списке, поэтому бриф — по data-id
+  if (a === 'bfsilent' || a === 'bfrevive') {
+    const x = db.briefs.find(y => y.id === (btn.dataset.id || briefView.id));
+    if (x) await setBriefSilent(x, a === 'bfsilent');
+    return;
+  }
   if (!b) return;
   const redraw = () => { queueBriefSave(b); render(); };
   switch (a) {
