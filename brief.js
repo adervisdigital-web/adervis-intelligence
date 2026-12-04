@@ -116,8 +116,14 @@
     const btn = root.querySelector('.send'); btn.disabled = true; btn.innerHTML = 'Отправляем…';
     const items = [{ q: 'С чем помочь', a: service().t }, ...qs().filter(s => ans[s.id] && String(shown(ans[s.id])).length).map(s => ({ q: s.q, a: shown(ans[s.id]) }))];
     try {
-      const r = await fetch(`${cfg.supabaseUrl}/functions/v1/brief-intake`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey || '' },
-        body: JSON.stringify({ type: svc, src, name, contact, website: document.getElementById('website').value, items }) });
+      const init = { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey || '' },
+        body: JSON.stringify({ type: svc, src, name, contact, website: document.getElementById('website').value, items }) };
+      // Сначала через наш сервер (supabase.co в России тормозит). Напрямую — только если
+      // до нашего сервера не достучались или он сам не дошёл до Supabase (502),
+      // чтобы один бриф не пришёл дважды.
+      let r = null;
+      if (cfg.kpRelay) r = await fetch(`${cfg.kpRelay}/functions/v1/brief-intake`, init).catch(() => null);
+      if (!r || r.status === 502) r = await fetch(`${cfg.supabaseUrl}/functions/v1/brief-intake`, init);
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error('send');
       dir = 'fwd';

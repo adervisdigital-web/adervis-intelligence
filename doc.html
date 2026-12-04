@@ -17,8 +17,13 @@
   const fail = () => { document.querySelector('.wait').textContent = 'Документ не найден или ссылка устарела.'; };
   const f = new URLSearchParams(location.search).get('f') || '';
   if (!/^[a-z0-9-]+\/[A-Za-z0-9_.-]+\.html$/.test(f) || f.includes('..')) return fail();
+  // Сначала через наш сервер (supabase.co в России тормозит), при сбое — напрямую.
+  const STORE = '/storage/v1/object/public/kp-media/' + f;
+  const get = (base, ms) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+    return fetch(base + STORE, { cache: 'no-cache', signal: c.signal }).finally(() => clearTimeout(t)); };
   try {
-    const r = await fetch('https://mlsmybtspqqpsvbukbcj.supabase.co/storage/v1/object/public/kp-media/' + f, { cache: 'no-cache' });
+    let r = await get('https://stock.adervis.ru/sb', 9000).catch(() => null);
+    if (!r || r.status >= 500) r = await get('https://mlsmybtspqqpsvbukbcj.supabase.co', 60000);
     if (!r.ok) return fail();
     const html = await r.text();
     document.open(); document.write(html); document.close();
