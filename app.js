@@ -3000,19 +3000,49 @@ function todayList() {
 
 const TODAY_TONE = { l: 'gold', br: 'gold', dl: 'gold', pr: 'gold', cp: 'red', p: 'violet' };
 
+// «На сегодня» (06.12, Артём: «улучшить это»): просрочено на сколько дней, последний контакт из журнала,
+// «Ответил» / «Молчит» / «Завтра» прямо в строке (окно «Что с клиентом»), «Пройтись по всем» — по очереди.
+function todayRef(ref) {
+  const k = ref.slice(0, ref.indexOf(':')), id = ref.slice(ref.indexOf(':') + 1);
+  if (k === 'br') { const b = db.briefs.find(x => x.id === id); return b ? { kind: 'brief', id, leadId: b.lead_id } : null; }
+  if (k === 'l') return { kind: 'lead', id, leadId: id };
+  return null;
+}
+function qmReviewToday() {
+  const q = todayList().map(x => todayRef(x.ref)).filter(Boolean).map(r => ({ kind: r.kind, id: r.id }));
+  if (!q.length) { toast('Клиентских дел на сегодня нет'); return; }
+  qmOpen(q[0].kind, q[0].id, '', q, 0);
+}
 function todayPanel(skip = '') {
   const list = todayList().filter(x => x.ref !== skip);
-  const shown = list.slice(0, 8);
-  return `<div class="card todaycard">
-    <div class="head" style="margin:0 0 8px"><h2 style="margin:0">На сегодня</h2>
-      <small class="muted">${list.length ? `${list.length} ${plural(list.length, 'дело', 'дела', 'дел')}${list.some(x => x.late) ? ` · просрочено ${list.filter(x => x.late).length}` : ''}` : 'собирается из заявок, компаний, кампаний и плана'}</small></div>
-    ${shown.length ? `<ul class="todaylist">${shown.map(x => `<li class="todayli tone-${TODAY_TONE[x.ref.slice(0, x.ref.indexOf(':'))] || 'gold'}">
-        <button class="todayrow${x.late ? ' late' : ''}" data-action="todayopen" data-id="${E(x.ref)}">
+  const shown = list.slice(0, 10), clients = list.filter(x => todayRef(x.ref)).length;
+  const late = shown.filter(x => x.late), now = shown.filter(x => !x.late);
+  const when = x => {
+    if (!x.late) return x.when === today() ? 'сегодня' : x.when === dayShift(1) ? 'завтра' : E(shortDate(x.when));
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(x.when)) ? daysAgo(x.when) : 0;
+    return d > 0 ? `просрочено ${d} дн.` : 'просрочено';
+  };
+  const row = x => {
+    const r = todayRef(x.ref), last = r?.leadId && clientLog(r.leadId)[0];
+    const acts = r ? `<div class="todayacts" role="group" aria-label="Что с клиентом «${E(x.title)}»">
+        <button class="qmbtn" data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="reply">${icon('chat', 14)} Ответил</button>
+        <button class="qmbtn" data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="silent">${icon('time', 14)} Молчит</button>
+        <button class="qmbtn" data-action="snooze" data-id="${E(x.ref)}" title="Перенести на завтра">${icon('next', 14)} Завтра</button>
+        ${staleLead(x.ref) ? `<button class="qmbtn" data-action="leadstale" data-id="${E(staleLead(x.ref).id)}" title="Молчит две недели и дольше: закрыть заявку">${icon('close', 14)} Закрыть</button>` : ''}</div>`
+      : /^pr:/.test(x.ref) ? `<div class="todayacts"><button class="qmbtn" data-action="snooze" data-id="${E(x.ref)}">${icon('next', 14)} Завтра</button></div>` : '';
+    return `<li class="todayli tone-${TODAY_TONE[x.ref.slice(0, x.ref.indexOf(':'))] || 'gold'}">
+      <button class="todayrow${x.late ? ' late' : ''}" data-action="todayopen" data-id="${E(x.ref)}">
         <span class="todayicon">${icon(x.ic, 16)}</span>
-        <span class="todaytext"><b>${E(x.title)}</b><small>${E(x.what)}</small></span>
-        <span class="todaywhen">${x.late ? 'просрочено' : x.when === today() ? 'сегодня' : x.when === dayShift(1) ? 'завтра' : E(shortDate(x.when))}</span></button>
-        ${/^(l|pr|br):/.test(x.ref) ? `<button class="todaysnooze" data-action="snooze" data-id="${E(x.ref)}" title="Перенести на завтра" aria-label="Перенести «${E(x.title)}» на завтра">${icon('time', 16)}</button>` : ''}${staleLead(x.ref) ? `<button class="todaysnooze" data-action="leadstale" data-id="${E(staleLead(x.ref).id)}" title="Закрыть: не отвечает" aria-label="Закрыть «${E(x.title)}»: не отвечает">${icon('close', 16)}</button>` : ''}</li>`).join('')}</ul>
-      ${list.length > shown.length ? `<p class="muted">И ещё ${list.length - shown.length} — откройте заявки и поиск клиентов.</p>` : ''}
+        <span class="todaytext"><b>${E(x.title)}</b><small>${E(x.what)}</small>${last ? `<small class="todaylast">${icon('chat', 11)} ${E(shortDate(last.on_date))}: ${E(last.title)}</small>` : ''}</span>
+        <span class="todaywhen">${when(x)}</span></button>${acts}</li>`;
+  };
+  const group = (title, items) => items.length ? `<li class="todaygroup" aria-hidden="true">${title} · ${items.length}</li>${items.map(row).join('')}` : '';
+  return `<div class="card todaycard">
+    <div class="head todayhead"><h2>На сегодня</h2>
+      <small class="muted">${list.length ? `${list.length} ${plural(list.length, 'дело', 'дела', 'дел')}${list.some(x => x.late) ? ` · просрочено ${list.filter(x => x.late).length}` : ''}` : 'собирается из заявок, компаний, кампаний и плана'}</small>
+      ${clients ? `<button class="primary todayreview" data-action="qtoday" title="Окно «Что с клиентом» по очереди для всех клиентских дел">${icon('chat', 15)} Пройтись по всем · ${clients}</button>` : ''}</div>
+    ${shown.length ? `<ul class="todaylist">${late.length && now.length ? group('Просрочено', late) + group('Сегодня', now) : shown.map(row).join('')}</ul>
+      ${list.length > shown.length ? `<p class="muted">И ещё ${list.length - shown.length}: откройте заявки и поиск клиентов.</p>` : ''}
       <p><button class="linkbtn" data-action="digest">${icon('telegram', 14)} Получать это в Telegram каждое утро</button></p>`
       : '<p class="muted todayempty">Срочного нет. Хорошее время написать новым компаниям из поиска клиентов.</p>'}
   </div>`;
@@ -5230,6 +5260,7 @@ async function qmShelf() {
 function qmAction(a, btn) {
   if (a === 'qmove') { qmOpen(btn.dataset.kind || 'brief', btn.dataset.id, btn.dataset.m); return true; }
   if (a === 'qreview') { qmReview(); return true; }
+  if (a === 'qtoday') { qmReviewToday(); return true; }
   if (!qm) return false;
   if (a === 'qmode') { qm.mode = btn.dataset.m; qm.chip = ''; qm.nudge = null; qmRender(true); const [s, d] = QM_NEXT[qm.mode]; if (qm.mode !== 'reply' && d != null) qmSetNext(s, dayShift(d)); return true; }
   if (a === 'qday') { qmSetNext(null, dayShift(+btn.dataset.n)); return true; }
@@ -10438,7 +10469,7 @@ document.addEventListener('click', async e => {
     (open[b.dataset.result] || open.p)();
     return;
   }
-  if (b.dataset.action && /^q(move|review|mode|day|ch|chip|reason|nudge|copy|guess|save|skip|shelf)$/.test(b.dataset.action) && qmAction(b.dataset.action, b)) return;
+  if (b.dataset.action && /^q(move|review|today|mode|day|ch|chip|reason|nudge|copy|guess|save|skip|shelf)$/.test(b.dataset.action) && qmAction(b.dataset.action, b)) return;
   switch (b.dataset.action) {
     case 'close': $('#modal').close(); break;
     case 'newk': editK(); break;

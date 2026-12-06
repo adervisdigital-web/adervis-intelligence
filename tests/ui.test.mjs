@@ -1547,7 +1547,7 @@ check('назначенный на сегодня шаг — со своим т�
 check('шаг на будущее сегодня не мешает', !todayRows.some(r => r.includes('Будущий шаг')));
 check('кампания, которая кончается завтра, названа', todayRows.some(r => /Кончается завтра Кампания заканчивается через 1 день/.test(r)));
 check('просроченное стоит выше сегодняшнего', todayRows.findIndex(r => r.includes('просрочено')) < todayRows.findIndex(r => r.includes('Пекарня')));
-check('просрочка названа словом, а не только цветом', await page.$$eval('.todayrow.late .todaywhen', w => w.every(x => x.textContent === 'просрочено')));
+check('просрочка названа словом, а не только цветом', await page.$$eval('.todayrow.late .todaywhen', w => w.length && w.every(x => /^просрочено/.test(x.textContent))));
 await page.screenshot({ path: path.join(OUT, 'intel-today.png'), fullPage: true });
 await page.click('.todayrow:has-text("Пекарня")');
 await page.waitForSelector('#lf');

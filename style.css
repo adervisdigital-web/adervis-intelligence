@@ -3312,3 +3312,18 @@ textarea.sctext{min-height:340px;font-family:var(--font-ui);line-height:1.5}
 .qmdays input[type=date]{width:auto}
 .qmacts{margin-top:16px;gap:8px}
 @media (max-width:720px){.qmbtn,.qmodal .chip{min-height:36px}.qmmodes{grid-template-columns:repeat(2,1fr)}}
+
+/* «На сегодня» (06.12): просрочка в днях, последний контакт, быстрые кнопки в строке, «Пройтись по всем» */
+.todayhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.todayhead h2{margin:0}
+.todayhead small{margin-right:auto}
+.todaygroup{list-style:none;margin:8px 0 0;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.todaygroup:first-child{margin-top:0}
+.todayli{flex-wrap:wrap}
+.todaytext small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.todaylast{color:var(--ink);opacity:.8;margin-top:3px}
+.todaylast svg{vertical-align:-1px}
+.todayacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+@media (min-width:1100px){.todayli{flex-wrap:nowrap}.todayacts{flex:none}}
+@media (max-width:1099px){.todayacts{width:100%;padding-left:44px}}
+@media (max-width:720px){.todayacts{padding-left:0}.todayreview{width:100%;justify-content:center}}
