@@ -230,6 +230,37 @@ export function backChanges(brief: Row, lead: Row | null, deal: DealBack, now: s
   };
 }
 
+// ------------------------------------------- заявка Hub без брифа ↔ сделка CRM (06.12, Артём: «держи связь с CRM»)
+// Заявки, которые ведутся без брифа (МДМ, покер), CRM не знала: оплата прошла, а в Hub шаг висел просроченным.
+// Ищем проект CRM по имени клиента из заявки (часть до «—»). Только однозначное совпадение: одно слово от 3 букв
+// должно встретиться в клиенте или названии ровно одного проекта. Статус двигаем только вперёд.
+const norm = (v: unknown) => String(v || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"'()\[\].,:;!?]/g, ' ').replace(/\s+/g, ' ').trim();
+export function leadKeys(name: string): string[] {
+  const head = norm(String(name || '').split(/[—–]| - /)[0]);
+  const stop = new Set(['ооо', 'ип', 'ао', 'пао', 'зао', 'компания', 'группа', 'студия', 'для', 'тест', 'клиент']);
+  return head.split(' ').filter(w => w.length >= 3 && !stop.has(w));
+}
+export function matchLeadDeal(state: Row, lead: { name: string }): DealBack | null {
+  const keys = leadKeys(lead.name);
+  if (!keys.length) return null;
+  const projects: Row[] = Array.isArray(state?.savedProjects) ? state.savedProjects : [];
+  const hits = projects.filter(d => {
+    const hay = ' ' + norm(`${d.client || ''} ${d.name || ''}`) + ' ';
+    return keys.every(k => hay.includes(' ' + k) || hay.includes(k + ' '));
+  });
+  if (hits.length !== 1) return null;
+  const d = hits[0];
+  return { dealId: String(d.id), status: str(d.crmStatus || d.status, 40), total: money(d.total ?? d.snapshot?.total), paid: money(d.paid ?? d.snapshot?.paid) };
+}
+// Что поменять в заявке: сделка состоялась в CRM или пришла оплата — заявка в «Сделку» с суммой CRM.
+export function leadBackChanges(lead: Row, deal: DealBack): Row {
+  const won = CRM_WON.includes(deal.status) || deal.paid > 0;
+  if (!won || ['Сделка', 'Отказ'].includes(lead.status)) return {};
+  const patch: Row = { status: 'Сделка', next_step: '', next_on: null, reached: Math.max(Number(lead.reached) || 0, 3) };
+  if (deal.total > 0) patch.amount = deal.total;
+  return patch;
+}
+
 // ------------------------------------------- выбор клиента на странице КП → сделка CRM
 // Строки — ровно тот вариант, который клиент выбрал (полный или базовый), и
 // отмеченные им дополнительные работы. Строки снимка КП в сумме дают цену

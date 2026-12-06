@@ -3268,3 +3268,47 @@ textarea.sctext{min-height:340px;font-family:var(--font-ui);line-height:1.5}
 .scdocitem p{margin:0 0 6px}
 .scdocitem p.say{font-size:17px;line-height:1.45;padding-left:12px;border-left:3px solid #f6bd3a;margin:0 0 8px}
 @media print{ body.printkp #kpprint .scdoc{-webkit-print-color-adjust:exact;print-color-adjust:exact} }
+
+/* «Что с клиентом» (06.12): быстрые кнопки на карточке брифа и окно обновления клиента */
+.bflast{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:8px 0 0;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.bflast b{color:var(--ink);font-weight:600}
+.bflast svg{vertical-align:-2px;margin-right:2px}
+.qmbar{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.qmbtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font-size:12.5px;font-weight:600}
+.qmbtn:hover,.qmbtn:focus-visible{border-color:var(--gold);color:var(--ink)}
+.qmbtn.loud{border-color:var(--gold);color:var(--ink);background:var(--gold-bg)}
+.qmodal{width:min(640px,94vw)}
+.qmodal h2 small{font-size:13px;font-weight:500;margin-left:6px}
+.qmwho{display:flex;align-items:center;gap:12px;margin:6px 0 10px}
+.qmwho b{display:block;font-size:16px}
+.qmwho small{display:block;font-size:13px}
+.qmctx{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12.5px;color:var(--muted)}
+.qmpill{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--gold-bg);color:var(--ink);font-weight:600}
+.qmquiet{color:var(--red,#e5484d);font-weight:600}
+.qmlast{display:flex;gap:6px;margin:10px 0 0;padding:9px 12px;border-radius:10px;background:var(--bg);font-size:13px;line-height:1.45}
+.qmlast svg{flex:none;margin-top:2px}
+.qmmodes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 12px}
+.qmmode{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600;font-size:14px}
+.qmmode:hover{border-color:var(--gold)}
+.qmmode.on{border-color:var(--gold);background:var(--gold-bg);box-shadow:inset 0 0 0 1px var(--gold)}
+.qmbody label,.qmnext label{display:block;margin:10px 0 6px;font-size:12px;color:var(--muted)}
+.qmbody textarea{width:100%}
+.qmch,.qmchips,.qmdays{display:flex;flex-wrap:wrap;gap:6px}
+.qmodal .chip.on{border-color:var(--gold);background:var(--gold-bg)}
+.qmodal .chip{min-height:32px}
+.qmguess{min-height:20px;margin:8px 0 0;font-size:13px;color:var(--ink)}
+.qmguess svg{vertical-align:-2px;color:#9278ff}
+.qmnote{font-size:13.5px;margin:4px 0 8px}
+.qmnudges{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.qmnudges li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+.qmnudges li.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.qmnudge{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;width:100%;text-align:left;background:none;border:0;padding:0;color:var(--ink)}
+.qmnudge b{font-size:14px}
+.qmrec{color:#9278ff;font-weight:600;font-size:12px}
+.qmmsg{margin:6px 0 4px;font-size:13px;line-height:1.45;color:var(--muted)}
+.qmshelf{margin-top:10px}
+.qmnext{margin-top:6px}
+.qmdays{align-items:center;margin-top:8px}
+.qmdays input[type=date]{width:auto}
+.qmacts{margin-top:16px;gap:8px}
+@media (max-width:720px){.qmbtn,.qmodal .chip{min-height:36px}.qmmodes{grid-template-columns:repeat(2,1fr)}}

@@ -2675,6 +2675,31 @@ await page.click('[data-brief="crm-s1"]');
 check('CRM: в брифе — метка «из CRM»', await page.isVisible('.crmtag'));
 await nav('home');
 check('CRM: бриф из CRM — в «На сегодня»', (await page.textContent('.todaycard')).includes('Пекарня'));
+// «Что с клиентом»: ответ клиента одним окном — запись в журнал, шаг на дату из текста; «Молчит» — напоминание с номером
+await nav('briefs');
+{
+  const dsh = n => { const d = new Date(Date.now() + n * 864e5); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  const st0 = await state(), bq = st0.briefs.find(x => x.lead_id && !['Сделка', 'Отказ'].includes(x.stage) && !x.kp?.silent_on);
+  if (bq) {
+    await page.click(`.qmbtn[data-id="${bq.id}"][data-m="reply"]`);
+    await page.waitForSelector('#qmtext');
+    await page.fill('#qmtext', 'Спасибо, посмотрим и ответим через 3 дня');
+    await page.waitForFunction(() => document.querySelector('#qmguess')?.textContent.includes('Применить'));
+    await page.click('[data-action=qguess]');
+    await page.click('[data-action=qsave]');
+    await page.waitForFunction(id => window.__STATE__.client_log.some(x => x.lead_id === id && /^Клиент: Спасибо/.test(x.title)), bq.lead_id);
+    const b1 = (await state()).briefs.find(x => x.id === bq.id);
+    check('«Что с клиентом»: ответ в журнале, шаг на дату из текста', b1.next_on === dsh(3), b1.next_on);
+    check('«Что с клиентом»: на карточке виден последний контакт', (await page.textContent(`[data-brief="${bq.id}"] .bflast`)).includes('Спасибо'));
+    await page.click(`.qmbtn[data-id="${bq.id}"][data-m="silent"]`);
+    await page.click('[data-action=qnudge][data-i="0"]');
+    check('«Молчит»: готовый текст напоминания без длинного тире', !(await page.textContent('.qmnudges')).includes('—'));
+    await page.screenshot({ path: path.join(OUT, 'intel-quickmove.png') });
+    await page.click('[data-action=qsave]');
+    await page.waitForFunction(id => window.__STATE__.client_log.some(x => x.lead_id === id && /^Напомнили \(1-й раз\)/.test(x.title)), bq.lead_id);
+    check('«Молчит»: напоминание записано с номером', true);
+  } else check('«Что с клиентом»: в тестовых данных есть бриф с заявкой', false);
+}
 // бриф со сметой → клиент и сделка в CRM
 await nav('briefs');
 await page.click(`[data-brief="${stB.briefs[0].id}"]`);

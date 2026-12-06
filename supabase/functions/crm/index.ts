@@ -8,7 +8,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.110.0';
 import { admin, secret, settings, json, CORS, SUPABASE_URL, PUBLIC_KEY, sameSecret, permToday, type Sb } from '../_shared/outreach.ts';
-import { CRM_URL, CRM_KEY, CRM_TYPES, ADERVIS_TEMPLATES, briefLink, withTemplates, fromSubmission, maskEmail, sanitizePush, withDeal, findDeal, backChanges, choiceDeal, signupAlerts } from '../_shared/crm.ts';
+import { CRM_URL, CRM_KEY, CRM_TYPES, ADERVIS_TEMPLATES, briefLink, withTemplates, fromSubmission, maskEmail, sanitizePush, withDeal, findDeal, backChanges, choiceDeal, signupAlerts, matchLeadDeal, leadBackChanges } from '../_shared/crm.ts';
 import { sendDigest, INTEL_TOKEN } from '../_shared/digest-run.ts';
 
 Deno.serve(async (req) => {
@@ -190,7 +190,28 @@ async function pullDeals(sb: Sb, crm: any, agency: string) {
     if (ch.becameWon) await notify(sb, `🤝 Сделка состоялась: ${who}\nВ CRM: ${deal.status}, ${paid}`);
     else if (ch.paidNow > 0) await notify(sb, `💰 Оплата ${rubs(ch.paidNow)}: ${who}\nВсего ${paid}`);
   }
-  return { checked: briefs.length, updated };
+  const leadsSynced = await pullLeads(sb, row.state_json || {}, new Set(briefs.map(b => b.lead_id).filter(Boolean)));
+  return { checked: briefs.length, updated, leadsSynced };
+}
+
+// Открытые заявки без брифа в CRM → «Сделка», когда проект в CRM состоялся или оплачен.
+// deno-lint-ignore no-explicit-any
+async function pullLeads(sb: Sb, state: any, linked: Set<string>) {
+  const { data: leads } = await sb.from('leads').select('id,name,status,amount,reached,note').in('status', ['Новое', 'В работе', 'КП отправлено']);
+  let moved = 0;
+  for (const l of leads ?? []) {
+    if (linked.has(l.id)) continue;                                          // заявку ведёт бриф — её двигает pullDeals
+    const deal = matchLeadDeal(state, l);
+    if (!deal) continue;
+    const patch = leadBackChanges(l, deal);
+    if (!Object.keys(patch).length) continue;
+    patch.note = `${l.note ? l.note + ' ' : ''}Сделка в ADERVIS CRM: ${deal.status}, оплачено ${rubs(deal.paid)} из ${rubs(deal.total)}.`.slice(0, 2000);
+    const { error } = await sb.from('leads').update(patch).eq('id', l.id);
+    if (error) { console.error('crm leads:', error.message); continue; }
+    moved++;
+    await notify(sb, `🤝 Заявка закрыта по CRM: ${l.name}\nВ CRM: ${deal.status}, оплачено ${rubs(deal.paid)} из ${rubs(deal.total)}`);
+  }
+  return moved;
 }
 const rubs = (n: number) => `${Math.round(n).toLocaleString('ru-RU').replace(/ /g, ' ')} ₽`;
 

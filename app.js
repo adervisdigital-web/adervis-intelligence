@@ -2870,7 +2870,7 @@ function leadBoard(rows) {
       ${due}
       ${l.request ? `<p class="muted lreq">${E(l.request.slice(0, 90))}${l.request.length > 90 ? '…' : ''}</p>` : ''}
       <div class="pcardfoot"><b class="lamount">${l.amount ? num(l.amount) + ' ₽' : ''}</b>
-        <span class="movebtns">${i > 0 ? step(-1, `Вернуть в «${FUNNEL[i - 1]}»`, 'back') : ''}${i >= 0 && i < 3 ? step(1, `Дальше: «${FUNNEL[i + 1]}»`, 'next') : ''}</span></div>
+        <span class="movebtns">${!LOST.includes(l.status) && l.status !== 'Сделка' ? `<button class="chip movebtn" data-action="qmove" data-kind="lead" data-id="${E(l.id)}" aria-label="Что с клиентом" title="Что с клиентом: ответил, молчит, перенос">${icon('chat', 14)}</button>` : ''}${i > 0 ? step(-1, `Вернуть в «${FUNNEL[i - 1]}»`, 'back') : ''}${i >= 0 && i < 3 ? step(1, `Дальше: «${FUNNEL[i + 1]}»`, 'next') : ''}</span></div>
     </article>`;
   };
   const col = (key, title, list, tone, extra = '') => {
@@ -4911,7 +4911,8 @@ function renderBriefs() {
     `<div class="headactions"><button data-action="crm">${icon('link', 15)} ADERVIS CRM${db.outreach.crm_agency_id ? ' <b class="okdot" aria-label="подключена"></b>' : ''}</button>
       <button data-action="bfrates">${icon('estimate', 15)} Ставки студии</button>
       <button data-action="bflinks">${icon('send', 15)} Бриф клиенту</button>
-      <button class="primary" data-action="bfnew">+ Бриф</button></div>`);
+      ${qmQueue().length ? `<button class="primary" data-action="qreview" title="По очереди все, у кого шаг на сегодня или кто молчит дольше трёх дней">${icon('chat', 15)} Пройтись по клиентам · ${qmQueue().length}</button>` : ''}
+      <button class="${qmQueue().length ? '' : 'primary'}" data-action="bfnew">+ Бриф</button></div>`);
   const chain = `<ol class="bfchain">${BRIEF_STAGES.map((s, i) => `<li><b>${i + 1}</b>${s}</li>`).join('')}</ol>`;
   const list = [...db.briefs].sort((a, c) => String(c._at || '').localeCompare(String(a._at || '')));
   const open = list.filter(x => !BRIEF_DONE.includes(x.stage) && !briefSilent(x));
@@ -5010,6 +5011,270 @@ document.addEventListener('toggle', e => {
   if (d.matches?.('.bfshelf')) d.open ? shelfOpen.add(d.dataset.shelf) : shelfOpen.delete(d.dataset.shelf);
 }, true);
 
+
+// ---- «Что с клиентом»: обновить клиента за 10 секунд, не открывая бриф (06.12, Артём: «быстро менять статусы,
+// вставлять, что ответил клиент или что делаем, если игнорирует»). Один экран: что произошло → запись в журнал
+// клиента, стадия брифа и заявка в воронке, следующий шаг с датой. «Пройтись по клиентам» — то же окно по очереди
+// для всех, у кого шаг на сегодня или кто молчит дольше трёх дней.
+const QM_MODES = [['reply', 'Ответил', 'chat'], ['silent', 'Молчит', 'time'], ['did', 'Мы сделали', 'check'],
+  ['later', 'Перенос', 'calendar'], ['deal', 'Согласовал', 'income'], ['lost', 'Отказ', 'close']];
+const QM_DID = ['Отправили КП', 'Отправили смету', 'Отправили примеры работ', 'Созвонились', 'Отправили договор', 'Выставили счёт'];
+const QM_LATER = ['Просил вернуться после праздников', 'Ждёт бюджет', 'Согласует с руководством', 'Сейчас занят, вернуться позже'];
+const QM_NEXT = { reply: ['Ответить клиенту', 0], silent: ['Ждём ответ после напоминания', 2], did: ['Узнать, что решили', 2],
+  later: ['Вернуться к клиенту', 7], deal: ['Договор и предоплата', 1], lost: ['', null] };
+const qm$$ = sel => [...document.querySelectorAll(sel)];
+let qm = null;      // { kind, id, mode, chip, reason, channel, nudge, queue, pos }
+const qmDays = d => d ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(d)) / 864e5)) : null;
+function qmTarget() {
+  if (!qm) return {};
+  const b = qm.kind === 'brief' ? db.briefs.find(x => x.id === qm.id) : null;
+  const l = b ? briefLead(b) : db.leads.find(x => x.id === qm.id);
+  return { b, l, log: l ? clientLog(l.id) : [] };
+}
+// сколько раз уже напоминали после последнего ответа клиента
+function qmNudges(log) {
+  let n = 0;
+  for (const x of log) { if (/^Клиент:/.test(x.title)) break; if (/^Напомнили/.test(x.title)) n++; }
+  return n;
+}
+function qmContact(l, log) {
+  const c = log.find(x => x.contact)?.contact || '';
+  return /^[А-ЯЁ][а-яё]+$/.test(c) ? c : '';
+}
+const qmHello = name => name ? `${name}, добрый день!` : 'Добрый день!';
+const QM_NUDGE = [
+  ['Мягко напомнить', 2, (n, p) => `${qmHello(n)} Подскажите, удалось посмотреть предложение${p ? ` по «${p}»` : ''}? Если есть вопросы по смете или срокам, с радостью обсудим.`],
+  ['Отправить пример работы', 3, (n, p) => `${qmHello(n)} Чтобы было проще принять решение${p ? ` по «${p}»` : ''}, отправляю похожую нашу работу: [ссылка]. Если удобно, созвонимся на 10 минут и всё обсудим.`],
+  ['Позвонить', 1, () => ''],
+  ['Последнее сообщение', 4, n => `${qmHello(n)} Понимаю, что сейчас может быть не до этого. Подскажите, проект ещё актуален? Если нет, просто напишите, мы не будем отвлекать.`]
+];
+// ответ клиента → что это: согласие, отказ, цена, пауза, вопрос; дата из текста
+function qmDate(s) {
+  const t = s.toLowerCase(), now = new Date();
+  let m = t.match(/(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?/);
+  if (m) {
+    const d = new Date(m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : now.getFullYear(), +m[2] - 1, +m[1]);
+    if (!m[3] && d < now) d.setFullYear(d.getFullYear() + 1);
+    if (!isNaN(d)) return localDate(d.getTime());
+  }
+  if (/послезавтра/.test(t)) return dayShift(2);
+  if (/завтра/.test(t)) return dayShift(1);
+  m = t.match(/через (\d+) (дн|ден)/); if (m) return dayShift(+m[1]);
+  if (/через неделю|на следующей неделе|на неделе/.test(t)) return dayShift(7);
+  if (/после праздник|после нового года|в январе/.test(t)) return `${now.getMonth() === 11 ? now.getFullYear() + 1 : now.getFullYear()}-01-12`;
+  const wd = ['воскресен', 'понедельн', 'вторник', 'сред', 'четверг', 'пятниц', 'суббот'];
+  for (let i = 0; i < 7; i++) {
+    if (new RegExp(`(до|в|во|к) ${wd[i]}`).test(t)) { const k = ((i - now.getDay() + 7) % 7) || 7; return dayShift(/^до /.test(t.match(new RegExp(`(до|в|во|к) ${wd[i]}`))[0]) ? k + 1 : k); }
+  }
+  return '';
+}
+function qmGuess(text) {
+  const s = text.toLowerCase(); let r = null;
+  if (/(не актуальн|неактуальн|отказыва|выбрали друг|другого подрядчик|не будем|не интересн|не нужно)/.test(s)) r = { mode: 'lost', hint: 'Похоже на отказ' };
+  else if (/(дорого|дороговато|бюджет|скидк|подешевле|за меньш)/.test(s)) r = { step: 'Обсудить бюджет: предложить вариант дешевле', days: 0, hint: 'Клиент про цену: предложить вариант дешевле' };
+  else if (/(соглас|подтвержда|давайте|\bок\b|окей|подходит|берём|берем|запускаем|выставляйте|пришлите сч[её]т|пришлите договор)/.test(s)) r = { mode: 'deal', hint: 'Похоже на согласие' };
+  else if (/(после праздник|после нового года|в январе|позже|верн[её]мся|подумаем|обсудим|согласу|руководств|на следующей неделе|через неделю)/.test(s)) r = { step: 'Ждём решения клиента', days: 7, hint: 'Клиент взял паузу' };
+  if (!r && /\?/.test(text)) r = { step: 'Ответить на вопросы клиента', days: 0, hint: 'В ответе вопросы' };
+  const d = qmDate(s);
+  if (d) { r = r || { step: 'Ждём ответ клиента', hint: 'Клиент назвал срок' }; r.date = d; }
+  return r;
+}
+function qmDayChips(on) {
+  const mon = ((8 - new Date().getDay()) % 7) || 7;
+  return [['Сегодня', 0], ['Завтра', 1], ['+3 дня', 3], ['В пн', mon], ['+7', 7], ['+14', 14]]
+    .map(([t, n]) => `<button type="button" class="chip${on === dayShift(n) ? ' on' : ''}" data-action="qday" data-n="${n}" aria-pressed="${on === dayShift(n)}">${t}</button>`).join('');
+}
+function qmBody(t) {
+  const { b, l, log } = t, mode = qm.mode;
+  const name = qmContact(l, log), proj = b?.title || '';
+  if (mode === 'reply') return `<div class="qmch" role="group" aria-label="Где ответил">${['Telegram', 'WhatsApp', 'Почта', 'Звонок', 'ВКонтакте'].map(c =>
+      `<button type="button" class="chip${qm.channel === c ? ' on' : ''}" data-action="qch" data-v="${c}" aria-pressed="${qm.channel === c}">${c}</button>`).join('')}</div>
+    <label for="qmtext">Вставьте ответ клиента</label><textarea id="qmtext" rows="4" maxlength="2000" placeholder="Скопируйте сообщение из мессенджера или коротко перескажите звонок"></textarea>
+    <p class="qmguess" id="qmguess" aria-live="polite"></p>`;
+  if (mode === 'silent') {
+    const n = qmNudges(log), last = log[0], quiet = qmDays(last?.on_date || b?.kp?.sent_on || l?.came_on);
+    return `<p class="qmnote">${quiet != null ? `Тишина <b>${quiet} ${plural(quiet, 'день', 'дня', 'дней')}</b>` : 'Контактов ещё не было'}${n ? ` · уже напоминали ${n} ${plural(n, 'раз', 'раза', 'раз')}` : ''}. Выберите, что делаем:</p>
+      <ol class="qmnudges">${QM_NUDGE.map(([title, days, text], i) => {
+        const msg = text(name, proj), rec = i === Math.min(n, 3);
+        return `<li class="${qm.nudge === i ? 'on' : ''}"><button type="button" class="qmnudge" data-action="qnudge" data-i="${i}" aria-pressed="${qm.nudge === i}">
+          <b>${E(title)}</b>${rec ? '<small class="qmrec">по очереди сейчас это</small>' : ''}<small class="muted">следующий шаг через ${days} ${plural(days, 'день', 'дня', 'дней')}</small></button>
+          ${msg ? `<p class="qmmsg">${E(msg)}</p><button type="button" class="linkbtn" data-action="qcopy" data-i="${i}">${icon('copy', 14)} Скопировать текст</button>` : ''}</li>`;
+      }).join('')}</ol>
+      ${b ? `<button type="button" class="linkbtn qmshelf" data-action="qshelf">${icon('time', 14)} Не напоминать: убрать в «Молчат»</button>` : ''}`;
+  }
+  if (mode === 'did') return `<div class="qmchips">${QM_DID.map(c => `<button type="button" class="chip${qm.chip === c ? ' on' : ''}" data-action="qchip" data-v="${E(c)}" aria-pressed="${qm.chip === c}">${E(c)}</button>`).join('')}</div>
+    <label for="qmtext">Подробности, если нужно</label><textarea id="qmtext" rows="2" maxlength="2000"></textarea>`;
+  if (mode === 'later') return `<div class="qmchips">${QM_LATER.map(c => `<button type="button" class="chip${qm.chip === c ? ' on' : ''}" data-action="qchip" data-v="${E(c)}" aria-pressed="${qm.chip === c}">${E(c)}</button>`).join('')}</div>
+    <label for="qmtext">Своими словами</label><textarea id="qmtext" rows="2" maxlength="2000" placeholder="Например: обещал ответить после совещания в четверг"></textarea>`;
+  if (mode === 'deal') return `<p class="qmnote">${b ? 'Бриф перейдёт в «Сделку»' : 'Заявка перейдёт в «Сделку»'}${b && !b.crm_deal_id ? '. Не забудьте отправить сделку в ADERVIS CRM из брифа' : ''}.</p>
+    <label for="qmtext">Что согласовали</label><textarea id="qmtext" rows="2" maxlength="2000" placeholder="Например: полный вариант, предоплата 50% до пятницы"></textarea>`;
+  return `<div class="qmchips">${LOST_REASONS.map(c => `<button type="button" class="chip${qm.reason === c ? ' on' : ''}" data-action="qreason" data-v="${E(c)}" aria-pressed="${qm.reason === c}">${E(c)}</button>`).join('')}</div>
+    <label for="qmtext">Что сказал клиент</label><textarea id="qmtext" rows="2" maxlength="2000"></textarea>`;
+}
+function qmRender(keep) {
+  const t = qmTarget(), { b, l, log } = t;
+  if (!b && !l) { $('#modal').close(); qm = null; return; }
+  const prev = keep ? { text: $('#qmtext')?.value || '', step: $('#qmstep')?.value, on: $('#qmdate')?.value } : null;
+  const last = log[0], quiet = qmDays(last?.on_date);
+  const ctx = [b ? `<span class="qmpill tone-${BRIEF_TONE[b.stage] || 'gold'}">${E(b.stage)}</span>` : `<span class="qmpill">${E(l.status)}</span>`,
+    b?.kp?.sent_on ? `<span>КП отправлено ${E(shortDate(b.kp.sent_on))}</span>` : '',
+    b && kpStats.by[b.id]?.views ? `<span>открыли ${kpStats.by[b.id].views} ${plural(kpStats.by[b.id].views, 'раз', 'раза', 'раз')}</span>` : '',
+    last ? `<span>${quiet >= 3 ? `<b class="qmquiet">тишина ${quiet} дн.</b> · ` : ''}последний контакт ${E(shortDate(last.on_date))}</span>` : '<span>контактов в журнале нет</span>'].filter(Boolean).join('');
+  const step = prev?.step ?? (b ? b.next_step : l?.next_step) ?? '', on = prev?.on ?? (b ? b.next_on : l?.next_on) ?? '';
+  modal(`<h2>Что с клиентом${qm.queue ? ` <small class="muted">${qm.pos + 1} из ${qm.queue.length}</small>` : ''}</h2>
+    <div class="qmwho"><span class="lavatar">${E(initials(b?.client || l?.name || ''))}</span><div><b>${E(b?.client || l?.name.split('—')[0].trim() || '')}</b><small class="muted">${E(b?.title || l?.request?.slice(0, 80) || '')}</small></div></div>
+    <div class="qmctx">${ctx}</div>
+    ${last ? `<p class="qmlast">${icon('chat', 13)} <span>${E(last.title)}</span></p>` : ''}
+    <div class="qmmodes" role="group" aria-label="Что произошло">${QM_MODES.map(([k, txt, ic]) =>
+      `<button type="button" class="qmmode${qm.mode === k ? ' on' : ''}" data-action="qmode" data-m="${k}" aria-pressed="${qm.mode === k}">${icon(ic, 18)}<span>${txt}</span></button>`).join('')}</div>
+    <div class="qmbody">${qmBody(t)}</div>
+    ${qm.mode === 'lost' || qm.mode === 'deal' ? '' : `<div class="qmnext"><label for="qmstep">Следующий шаг</label><input id="qmstep" class="input" maxlength="300" value="${E(step)}">
+      <div class="qmdays">${qmDayChips(on)}<input id="qmdate" type="date" value="${E(on || '')}" aria-label="Дата следующего шага"></div></div>`}
+    ${!l ? '<p class="muted qmnote">У брифа нет заявки: запись в журнал клиента не сохранится, только шаг.</p>' : ''}
+    <div class="row qmacts"><button class="primary" data-action="qsave">${qm.queue && qm.pos < qm.queue.length - 1 ? 'Сохранить и дальше' : 'Сохранить'}</button>
+      ${qm.queue ? `<button data-action="qskip">${qm.pos < qm.queue.length - 1 ? 'Пропустить' : 'Закончить'}</button>` : ''}</div>`, 'qmodal');
+  if (prev && $('#qmtext')) $('#qmtext').value = prev.text;
+  const ta = $('#qmtext');
+  if (ta && qm.mode === 'reply') { ta.addEventListener('input', qmOnText); if (!keep) ta.focus(); }
+}
+function qmSetNext(step, on) {
+  if (step != null && $('#qmstep')) $('#qmstep').value = step;
+  if (on != null && $('#qmdate')) { $('#qmdate').value = on || ''; qm$$('.qmdays .chip').forEach(c => { const v = c.dataset.n != null && dayShift(+c.dataset.n) === on; c.classList.toggle('on', v); c.setAttribute('aria-pressed', v); }); }
+}
+function qmOnText() {
+  const g = qmGuess($('#qmtext').value || ''), out = $('#qmguess');
+  qm.guess = g;
+  if (!out) return;
+  if (!g) { out.innerHTML = ''; return; }
+  const what = g.mode ? `перевести в «${QM_MODES.find(m => m[0] === g.mode)[1]}»` : `шаг «${g.step}»${g.date ? ` на ${shortDate(g.date)}` : g.days != null ? ` ${g.days ? `через ${g.days} дн.` : 'сегодня'}` : ''}`;
+  out.innerHTML = `${icon('info', 14)} ${E(g.hint)}${g.hint ? ': ' : ''}${E(what)} <button type="button" class="linkbtn" data-action="qguess">Применить</button>`;
+}
+function qmOpen(kind, id, mode, queue = null, pos = 0) {
+  qm = { kind, id, mode: mode || 'reply', chip: '', reason: '', channel: 'Telegram', nudge: null, queue, pos };
+  qmRender();
+  if (!queue || !mode) { const [s, d] = QM_NEXT[qm.mode]; if (qm.mode !== 'reply') qmSetNext(s, d == null ? '' : dayShift(d)); }
+}
+// кого разобрать: шаг на сегодня или раньше, либо КП у клиента и тишина от трёх дней
+function qmQueue() {
+  const t = today(), out = [];
+  for (const b of db.briefs.filter(x => !BRIEF_DONE.includes(x.stage) && !briefSilent(x))) {
+    const last = b.lead_id && clientLog(b.lead_id)[0], quiet = qmDays(last?.on_date || b.kp?.sent_on);
+    if ((b.next_on && b.next_on <= t) || (['КП', 'Переговоры'].includes(b.stage) && quiet >= 3)) out.push({ kind: 'brief', id: b.id, d: b.next_on || '0' });
+  }
+  const linked = new Set(db.briefs.map(b => b.lead_id).filter(Boolean));
+  for (const l of db.leads.filter(x => FUNNEL.slice(0, 3).includes(x.status) && !linked.has(x.id) && x.next_on && x.next_on <= t)) out.push({ kind: 'lead', id: l.id, d: l.next_on });
+  return out.sort((a, c) => String(a.d).localeCompare(String(c.d)));
+}
+function qmReview() {
+  const q = qmQueue();
+  if (!q.length) { toast('Сегодня разбирать некого: все шаги в будущем'); return; }
+  qmOpen(q[0].kind, q[0].id, '', q, 0);
+}
+function qmNextInQueue() {
+  if (!qm?.queue || qm.pos >= qm.queue.length - 1) { $('#modal').close(); qm = null; render(); return; }
+  const q = qm.queue, pos = qm.pos + 1;
+  qmOpen(q[pos].kind, q[pos].id, '', q, pos);
+}
+async function qmSave() {
+  const t = qmTarget(), { b, l, log } = t, mode = qm.mode;
+  const note = ($('#qmtext')?.value || '').trim(), step = ($('#qmstep')?.value || '').trim(), on = $('#qmdate')?.value || null;
+  let title = '', toastText = '';
+  if (mode === 'reply') { if (!note) { toast('Вставьте ответ клиента'); $('#qmtext')?.focus(); return; } title = 'Клиент: ' + note; }
+  else if (mode === 'silent') {
+    if (qm.nudge == null) { toast('Выберите, что делаем с молчащим клиентом'); return; }
+    title = `Напомнили (${qmNudges(log) + 1}-й раз): ${QM_NUDGE[qm.nudge][0].toLowerCase()}`;
+  } else if (mode === 'did') { if (!qm.chip && !note) { toast('Отметьте, что сделали'); return; } title = [qm.chip, note].filter(Boolean).join(': '); }
+  else if (mode === 'later') title = 'Перенос: ' + ([qm.chip, note].filter(Boolean).join('. ') || 'без причины') + (on ? `, вернуться ${shortDate(on)}` : '');
+  else if (mode === 'deal') title = 'Согласовал' + (note ? ': ' + note : '');
+  else title = 'Отказ: ' + (qm.reason || 'без причины') + (note ? '. ' + note : '');
+  const btn = $('#modal [data-action=qsave]'); if (btn) btn.disabled = true;
+  try {
+    if (l) {
+      const saved = await api.insert('client_log', { id: uid(), lead_id: l.id, on_date: today(), who: logWho, contact: qmContact(l, log), channel: mode === 'reply' ? qm.channel : 'Другое', title: title.slice(0, 2000) });
+      upsertLocal('client_log', saved); noteLocal('insert', 'client_log', saved);
+    }
+    if (b) {
+      if (b.id === briefView.id) flushPendingBrief();
+      if (mode === 'deal') { await setBriefStage(b, 'Сделка'); toastText = 'Сделка: бриф и заявка закрыты'; }
+      else if (mode === 'lost') { await setBriefStage(b, 'Отказ'); await syncLead(b, { status: 'Отказ', lost_reason: qm.reason || 'Другое', next_step: '', next_on: null }); toastText = 'Отказ записан'; }
+      else {
+        if (briefSilent(b) && mode === 'reply') { b.kp = { ...(b.kp || {}) }; delete b.kp.silent_on; }
+        b.next_step = step; b.next_on = on;
+        await saveBriefNow(b, '');
+        await syncLead(b, { next_step: step, next_on: on, ...(mode === 'reply' && briefLead(b)?.status === 'Пропало' ? { status: 'КП отправлено', lost_reason: '' } : {}) });
+        toastText = on ? `Записано, следующий шаг ${shortDate(on)}` : 'Записано';
+      }
+    } else if (l) {
+      const patch = mode === 'deal' ? { status: 'Сделка', next_step: 'Договор и предоплата', next_on: dayShift(1) }
+        : mode === 'lost' ? { status: 'Отказ', lost_reason: qm.reason || 'Другое', next_step: '', next_on: null }
+        : { next_step: step, next_on: on, ...(mode === 'reply' && l.status === 'Новое' ? { status: 'В работе' } : {}) };
+      const saved = await api.update('leads', { ...l, ...patch, reached: reachedOf(patch.status || l.status, l.reached) });
+      upsertLocal('leads', saved); noteLocal('update', 'leads', saved);
+      toastText = mode === 'deal' ? 'Сделка' : mode === 'lost' ? 'Отказ записан' : on ? `Записано, следующий шаг ${shortDate(on)}` : 'Записано';
+    }
+    toast(toastText || 'Записано');
+    qmNextInQueue();
+  } catch (err) { if (btn) btn.disabled = false; handleError(err); }
+}
+async function qmShelf() {
+  const { b, l, log } = qmTarget();
+  if (!b) return;
+  if (l) {
+    const saved = await api.insert('client_log', { id: uid(), lead_id: l.id, on_date: today(), who: logWho, contact: qmContact(l, log), channel: 'Другое',
+      title: `Молчит после ${qmNudges(log)} ${plural(qmNudges(log), 'напоминания', 'напоминаний', 'напоминаний')}: убрали в «Молчат»` });
+    upsertLocal('client_log', saved); noteLocal('insert', 'client_log', saved);
+  }
+  await setBriefSilent(b, true);
+  qmNextInQueue();
+}
+function qmAction(a, btn) {
+  if (a === 'qmove') { qmOpen(btn.dataset.kind || 'brief', btn.dataset.id, btn.dataset.m); return true; }
+  if (a === 'qreview') { qmReview(); return true; }
+  if (!qm) return false;
+  if (a === 'qmode') { qm.mode = btn.dataset.m; qm.chip = ''; qm.nudge = null; qmRender(true); const [s, d] = QM_NEXT[qm.mode]; if (qm.mode !== 'reply' && d != null) qmSetNext(s, dayShift(d)); return true; }
+  if (a === 'qday') { qmSetNext(null, dayShift(+btn.dataset.n)); return true; }
+  if (a === 'qch') { qm.channel = btn.dataset.v; qm$$('.qmch .chip').forEach(c => { c.classList.toggle('on', c === btn); c.setAttribute('aria-pressed', c === btn); }); return true; }
+  if (a === 'qchip' || a === 'qreason') {
+    qm[a === 'qchip' ? 'chip' : 'reason'] = btn.dataset.v;
+    qm$$('.qmbody .chip').forEach(c => { c.classList.toggle('on', c === btn); c.setAttribute('aria-pressed', c === btn); });
+    if (qm.mode === 'later' && btn.dataset.v) qmSetNext('Вернуться: ' + btn.dataset.v.toLowerCase(), /праздник/.test(btn.dataset.v) ? qmDate('после праздников') : null);
+    return true;
+  }
+  if (a === 'qnudge') {
+    qm.nudge = +btn.dataset.i;
+    qm$$('.qmnudges li').forEach((li, i) => { li.classList.toggle('on', i === qm.nudge); li.querySelector('.qmnudge').setAttribute('aria-pressed', i === qm.nudge); });
+    const [title, days] = QM_NUDGE[qm.nudge];
+    qmSetNext(qm.nudge === 2 ? 'Позвонить клиенту' : 'Ждём ответ после напоминания', dayShift(qm.nudge === 2 ? 0 : days));
+    return true;
+  }
+  if (a === 'qcopy') {
+    const { l, log, b } = qmTarget(), txt = QM_NUDGE[+btn.dataset.i][2](qmContact(l, log), b?.title || '');
+    navigator.clipboard?.writeText(txt).then(() => toast('Текст скопирован, вставьте в чат клиента'), () => toast('Не удалось скопировать'));
+    return true;
+  }
+  if (a === 'qguess') {
+    const g = qm.guess; if (!g) return true;
+    if (g.mode) { qm.mode = g.mode; qmRender(true); return true; }
+    qmSetNext(g.step, g.date || (g.days != null ? dayShift(g.days) : null));
+    return true;
+  }
+  if (a === 'qsave') { qmSave(); return true; }
+  if (a === 'qskip') { qmNextInQueue(); return true; }
+  if (a === 'qshelf') { qmShelf(); return true; }
+  return false;
+}
+
+// на карточке брифа: последний контакт и три быстрые кнопки
+function qmCardBits(x) {
+  const last = x.lead_id && clientLog(x.lead_id)[0], quiet = qmDays(last?.on_date || x.kp?.sent_on);
+  const loud = ['КП', 'Переговоры'].includes(x.stage) && quiet >= 3;
+  return `${last ? `<p class="bflast" title="${E(last.title)}">${icon('chat', 12)} <b>${E(shortDate(last.on_date))}</b> ${E(last.title)}</p>` : ''}
+    <div class="qmbar" role="group" aria-label="Что с клиентом">
+      <button class="qmbtn" data-action="qmove" data-kind="brief" data-id="${E(x.id)}" data-m="reply">${icon('chat', 14)} Ответил</button>
+      <button class="qmbtn${loud ? ' loud' : ''}" data-action="qmove" data-kind="brief" data-id="${E(x.id)}" data-m="silent">${icon('time', 14)} Молчит${loud ? ` · ${quiet} дн.` : ''}</button>
+      <button class="qmbtn" data-action="qmove" data-kind="brief" data-id="${E(x.id)}" data-m="did" aria-label="Другое: что сделали, перенос, сделка, отказ">${icon('more', 14)} Ещё</button></div>`;
+}
+
 // Карточка брифа: шаг цепочки полосой, сумма КП, срок шага и наполненность.
 const BRIEF_TONE = { 'Разбор': 'sky', 'Вопросы': 'sky', 'Расчёт': 'gold', 'КП': 'gold', 'Переговоры': 'violet', 'Сделка': 'green', 'Отказ': 'red' };
 function briefCard(x) {
@@ -5035,6 +5300,7 @@ function briefCard(x) {
     ${silent ? `<div class="bfsilentrow"><span class="lnext">${icon('time', 12)} молчит с ${E(shortDate(x.kp.silent_on))}</span>
       <button class="linkbtn" data-action="bfrevive" data-id="${E(x.id)}">Вернуть в работу</button></div>` : ''}
     ${x.next_step && !closed ? `<span class="lnext ${late ? 'late' : now ? 'now' : ''}">${icon('time', 12)} ${late ? 'просрочено' : now ? 'сегодня' : x.next_on ? E(shortDate(x.next_on)) : 'без даты'} · ${E(x.next_step.slice(0, 60))}</span>` : ''}
+    ${closed ? '' : qmCardBits(x)}
     <div class="bfmeta">${qs.length ? `<span title="Вопросы клиенту">${icon('chat', 14)} ${answered}/${qs.length}</span>` : ''}
       ${t.count ? `<span title="Работ в смете">${icon('estimate', 14)} ${t.count}</span>` : ''}
       ${planDays(x) ? `<span title="Рабочих дней по плану">${icon('calendar', 14)} ${planDays(x)} дн.</span>` : ''}</div>
@@ -10172,6 +10438,7 @@ document.addEventListener('click', async e => {
     (open[b.dataset.result] || open.p)();
     return;
   }
+  if (b.dataset.action && /^q(move|review|mode|day|ch|chip|reason|nudge|copy|guess|save|skip|shelf)$/.test(b.dataset.action) && qmAction(b.dataset.action, b)) return;
   switch (b.dataset.action) {
     case 'close': $('#modal').close(); break;
     case 'newk': editK(); break;

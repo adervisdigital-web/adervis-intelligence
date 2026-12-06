@@ -1,5 +1,5 @@
 // Связь с ADERVIS CRM: шаблоны брифов студии и перенос брифа CRM в заявку и бриф.
-import { ADERVIS_TEMPLATES, withTemplates, fromSubmission, briefLink, maskEmail, CRM_TYPES, sanitizePush, withDeal, findDeal, backChanges, CRM_WON, choiceDeal, signupAlerts } from '../supabase/functions/_shared/crm.ts';
+import { ADERVIS_TEMPLATES, withTemplates, fromSubmission, briefLink, maskEmail, CRM_TYPES, sanitizePush, withDeal, findDeal, backChanges, CRM_WON, choiceDeal, signupAlerts, matchLeadDeal, leadBackChanges, leadKeys } from '../supabase/functions/_shared/crm.ts';
 
 let fails = 0;
 const check = (n, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (extra ? '  -> ' + extra : '')); };
@@ -113,6 +113,23 @@ check('старый снимок без строк — одна строка н�
     r1.fresh.map(u => u.id).join() === 'n1,n2' && r1.firstDay.map(u => u.id).join() === 'n2' && r1.ending.map(u => u.id).join() === 'n3', JSON.stringify([r1.fresh, r1.firstDay, r1.ending].map(l => l.map(u => u.id))));
   const r2 = signupAlerts(users, r1.watch, now + H);
   check('повторно не пишем', !r2.fresh.length && !r2.firstDay.length && !r2.ending.length);
+}
+
+// заявка без брифа ↔ проект CRM по имени клиента (обезличенные данные)
+{
+  const st = { savedProjects: [
+    { id: 'p1', client: 'Студия Ромашка', name: 'Ролик к юбилею', crmStatus: 'Завершённые', total: 60000, paid: 60000 },
+    { id: 'p2', client: 'Кафе Восток', name: 'Меню', crmStatus: 'Новый', total: 30000, paid: 0 },
+    { id: 'p3', client: 'Кафе Восток', name: 'Вывеска', crmStatus: 'Новый', total: 20000, paid: 0 }] };
+  check('ключи заявки: часть до тире, без «ООО» и коротких слов', leadKeys('ООО Ромашка — съёмка (повтор)').join() === 'ромашка');
+  const m = matchLeadDeal(st, { name: 'Ромашка — ролик' });
+  check('заявка находит единственный проект CRM', m && m.dealId === 'p1' && m.paid === 60000);
+  check('два проекта одного клиента — не гадаем', matchLeadDeal(st, { name: 'Восток — меню' }) === null);
+  check('нет совпадения — ничего', matchLeadDeal(st, { name: 'Лютик — фото' }) === null);
+  const pt = leadBackChanges({ status: 'В работе', reached: 1 }, m);
+  check('оплачено в CRM — заявка в «Сделку» с суммой CRM, шаг снят', pt.status === 'Сделка' && pt.amount === 60000 && pt.next_on === null && pt.reached === 3);
+  check('отказ и сделку не трогаем', !Object.keys(leadBackChanges({ status: 'Отказ' }, m)).length && !Object.keys(leadBackChanges({ status: 'Сделка' }, m)).length);
+  check('не оплачено и не состоялось — не двигаем', !Object.keys(leadBackChanges({ status: 'В работе' }, { dealId: 'p2', status: 'Новый', total: 30000, paid: 0 })).length);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
