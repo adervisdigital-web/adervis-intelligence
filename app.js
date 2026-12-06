@@ -5644,13 +5644,26 @@ const KP_WHY = [
   'Моушн, 3D, видео и дизайн в одной команде. С 2017 года делаем видео и графику «Битвы роботов», которая выросла в международный проект.'
 ];
 
+// Оплата по этапам (06.12, «Планета»: «делаем на 4 этапа»): строки «25% до старта».
+// Пусто — как раньше: предоплата и остаток после сдачи. Первый этап и есть предоплата (счёт на неё).
+function payStages(kp) {
+  return String(kp?.pay_stages || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 8)
+    .map(l => { const m = l.match(/^(\d{1,3})\s*%?\s*[:.,]?\s*(.*)$/); return m ? { share: Number(m[1]), when: m[2].trim() } : null; })
+    .filter(x => x && x.share > 0 && x.share <= 100);
+}
+const payText = k => k.pay.length > 1
+  ? `Оплата в ${k.pay.length} ${plural(k.pay.length, 'этап', 'этапа', 'этапов')}: ${k.pay.map(x => `${x.share}% ${x.when}`.trim()).join('; ')}.`
+  : `Предоплата ${k.prepay}%, остаток после сдачи.`;
+// «Пакет правок» понятнее клиенту, чем «круг» (Артём, 06.12): что это и как работает
+const revText = n => n ? `${n} ${plural(n, 'пакет', 'пакета', 'пакетов')} правок входят в стоимость. Пакет правок: вы смотрите готовую версию и присылаете один общий список всех замечаний, мы вносим их и показываем новую версию.` : '';
 function kpData(b) {
-  const kp = b.kp || {};
+  const kp = b.kp || {}, pay = payStages(kp);
   return {
+    pay,
     intro: kp.intro ?? (b.analysis?.summary || ''),
     full: Number(kp.price_full ?? suggested(b, 'full')) || 0,
     base: Number(kp.price_base ?? (hasBase(b) ? suggested(b, 'base') : 0)) || 0,
-    prepay: Number(kp.prepay ?? 50), revisions: Number(kp.revisions ?? 2), valid: Number(kp.valid_days ?? 14),
+    prepay: pay.length > 1 ? pay[0].share : Number(kp.prepay ?? 50), revisions: Number(kp.revisions ?? 2), valid: Number(kp.valid_days ?? 14),
     terms: kp.terms ?? KP_DEFAULT_TERMS, contact: kp.contact ?? '', phone: kp.phone ?? '+7 922 301-88-80 · +7 995 926-54-20', date: kp.date || today(),
     style: kp.style ?? '', refs: kp.refs ?? 'Кейсы студии на сайте ADERVIS: https://adervis.ru/cases/',
     concept: kp.concept ?? '', approach: kp.approach ?? ''
@@ -5668,11 +5681,13 @@ function bfKp(b) {
         <div><label for="kpbase">Цена базового, ₽ (0 — не показывать)</label><input class="input" id="kpbase" type="number" min="0" step="1000" data-bf="kp.price_base" value="${E(k.base)}"></div>
         <div><label for="kplabfull">Полный вариант — коротко, что в нём</label><input class="input" id="kplabfull" data-bf="kp.label_full" maxlength="80" value="${E(b.kp?.label_full || '')}" placeholder="Например, 3D-студия и 4K"></div>
         <div><label for="kplabbase">Базовый — коротко, чем проще</label><input class="input" id="kplabbase" data-bf="kp.label_base" maxlength="80" value="${E(b.kp?.label_base || '')}" placeholder="Например, студия в 2.5D"></div>
-        <div><label for="kpprepay">Предоплата, %</label><input class="input" id="kpprepay" type="number" min="0" max="100" data-bf="kp.prepay" value="${E(k.prepay)}"></div>
-        <div><label for="kprev">Кругов правок</label><input class="input" id="kprev" type="number" min="0" max="10" data-bf="kp.revisions" value="${E(k.revisions)}"></div>
+        <div><label for="kpprepay">Предоплата, %</label><input class="input" id="kpprepay" type="number" min="0" max="100" data-bf="kp.prepay" value="${E(Number(b.kp?.prepay ?? 50))}" ${k.pay.length > 1 ? 'disabled title="Задана оплата по этапам: предоплата — первый этап"' : ''}></div>
+        <div><label for="kprev">Пакетов правок</label><input class="input" id="kprev" type="number" min="0" max="10" data-bf="kp.revisions" value="${E(k.revisions)}"></div>
         <div><label for="kpcontact">Контактное лицо</label><input class="input" id="kpcontact" data-bf="kp.contact" maxlength="80" value="${E(k.contact)}" placeholder="Имя и фамилия"></div>
         <div><label for="kpphone">Телефоны в КП</label><input class="input" id="kpphone" data-bf="kp.phone" maxlength="120" value="${E(k.phone)}"></div>
       </div>
+      <label for="kppay">Оплата по этапам, необязательно: по строке «25% до старта»</label>
+      <textarea class="input" id="kppay" data-bf="kp.pay_stages" maxlength="600" rows="3" placeholder="25% до старта&#10;25% перед съёмкой&#10;25% после съёмки&#10;25% после сдачи финальной версии">${E(b.kp?.pay_stages || '')}</textarea>
       <label for="kpstyle">Как видим оформление — направления стиля словами</label>
       <textarea class="input" id="kpstyle" data-bf="kp.style" maxlength="3000" rows="4" placeholder="Направление 1: … Направление 2: …">${E(k.style)}</textarea>
       <label for="kpconcept">Концепция и сюжет — для тендеров и роликов с историей, необязательно</label>
@@ -5682,6 +5697,7 @@ function bfKp(b) {
       <p class="muted">В этих полях: «## » — подзаголовок, «- » — пункт списка, «1. » — шаг, «**слово**» — жирный, пустая строка — новый абзац.</p>
       <label for="kprefs">Наши работы и референсы — по одной в строке: «название — ссылка»</label>
       <textarea class="input" id="kprefs" data-bf="kp.refs" maxlength="3000" rows="4">${E(k.refs)}</textarea>
+      <label class="check"><input type="checkbox" data-bf="kp.hide_tail" ${b.kp?.hide_tail ? 'checked' : ''}> Не показывать клиенту «Наши работы», «Почему ADERVIS» и блок «Обсудим?» внизу</label>
       <label for="kpterms">Условия</label><textarea class="input" id="kpterms" data-bf="kp.terms" maxlength="2000" rows="3">${E(k.terms)}</textarea>
       <p class="muted">Подсказка из сметы: полный — ${rub(suggested(b, 'full'))}${hasBase(b) ? `, базовый — ${rub(suggested(b, 'base'))}` : ''} (середина вилки с запасом).</p>
       <div class="kplinkbox${kpStale(b) ? ' stale' : ''}" id="kplinkbox">${kpLinkBox(b)}</div>
@@ -5726,12 +5742,12 @@ function kpHtml(b) {
       <td class="kpprice">${s.days ? `${s.days} ${plural(Number(s.days), 'рабочий день', 'рабочих дня', 'рабочих дней')}` : ''}</td></tr>`).join('')}</tbody></table>
       <p><b>Итого: около ${planDays(b)} ${plural(planDays(b), 'рабочего дня', 'рабочих дней', 'рабочих дней')}</b></p></section>` : ''}
     <section><h2>Условия</h2><ul>
-      <li>Предоплата ${k.prepay}%, остаток после сдачи.</li>
-      <li>${k.revisions ? `${k.revisions} ${plural(k.revisions, 'круг', 'круга', 'кругов')} правок по каждому блоку входят в стоимость.` : 'Правки обсуждаем отдельно.'}</li>
+      <li>${E(payText(k))}</li>
+      <li>${k.revisions ? E(revText(k.revisions)) : 'Правки обсуждаем отдельно.'}</li>
       ${k.terms ? `<li>${E(k.terms)}</li>` : ''}</ul></section>
-    ${refLines(k.refs).length ? `<section><h2>Наши работы и референсы</h2><ul>${refLines(k.refs).map(r => `<li>${r.name ? `${E(r.name)}: ` : ''}${r.url
+    ${refLines(k.refs).length && !b.kp?.hide_tail ? `<section><h2>Наши работы и референсы</h2><ul>${refLines(k.refs).map(r => `<li>${r.name ? `${E(r.name)}: ` : ''}${r.url
       ? `<a href="${E(r.url)}" target="_blank" rel="noopener noreferrer">${E(r.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : ''}</li>`).join('')}</ul></section>` : ''}
-    <section><h2>Почему ADERVIS</h2><ul>${KP_WHY.map(x => `<li>${E(x)}</li>`).join('')}</ul></section>
+    ${b.kp?.hide_tail ? '' : `<section><h2>Почему ADERVIS</h2><ul>${KP_WHY.map(x => `<li>${E(x)}</li>`).join('')}</ul></section>`}
     <footer class="kpfoot"><b>${k.contact ? `${E(k.contact)}, ` : ''}ADERVIS</b><span>adervis.ru${k.phone ? ` · ${E(k.phone)}` : ''}</span></footer>`;
 }
 
@@ -5816,9 +5832,7 @@ function estimateDoc(b) {
   return {
     k, two, groups, subtotals: !!e.subtotals, date: new Date(k.date + 'T00:00:00').toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }),
     options: (e.options || []).filter(o => o.name).map(o => ({ name: o.name, why: o.why || '', price: optionPrice(b, o) })),
-    terms: [`Предоплата ${k.prepay}%, остаток после сдачи.`,
-      k.revisions ? `${k.revisions} ${plural(k.revisions, 'круг', 'круга', 'кругов')} правок входят в стоимость.` : '',
-      k.terms].filter(Boolean)
+    terms: [payText(k), revText(k.revisions), k.terms].filter(Boolean)
   };
 }
 // Смета текстом: вставить в мессенджер или письмо как есть.
@@ -5871,7 +5885,7 @@ function downloadBlob(blob, name) {
 // В kp_shares уходит снимок — только то, что видит клиент (как в смете для
 // клиента: без часов и ставок). Ссылка постоянная: «Обновить» меняет снимок.
 const shareToken = () => [...crypto.getRandomValues(new Uint8Array(24))].map(x => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[x % 62]).join('');
-const KP_SHARE_V = 4;
+const KP_SHARE_V = 5;
 const kpLink = (token, preview = false) => new URL(`kp.html?t=${token}${preview ? '&p=1' : ''}`, location.href).href;
 
 function kpShareData(b) {
@@ -5882,14 +5896,14 @@ function kpShareData(b) {
   // v растёт, когда меняется состав снимка: база не даёт старой вкладке
   // программы перезаписать страницу более старым снимком (kp_shares_version)
   return {
-    v: KP_SHARE_V, title: b.title, client: b.client || '', date: k.date, valid: k.valid, prepay: k.prepay, intro: k.intro, style: k.style, concept: k.concept, approach: k.approach,
+    v: KP_SHARE_V, title: b.title, client: b.client || '', date: k.date, valid: k.valid, prepay: k.prepay, pay: k.pay, intro: k.intro, style: k.style, concept: k.concept, approach: k.approach,
     deliverables: deliverables.map(x => ({ name: x.name, details: x.details || '' })),
     estimate: { two: d.two, subtotals: d.subtotals, base: d.k.base, full: d.k.full, labels: { base: b.kp?.label_base || '', full: b.kp?.label_full || '' },
       groups: d.groups.map(g => ({ name: g.name, rows: g.rows, sum: g.sum })), options: d.options },
     // «Не показывать этапы и сроки»: план остаётся у студии, клиент его не видит
     terms: d.terms, days: b.kp?.hide_plan ? 0 : planDays(b), noplan: !!b.kp?.hide_plan,
     plan: b.kp?.hide_plan ? [] : planDates(b, b.kp?.start || dayShift(3)).map(s => ({ stage: s.stage, result: s.result || '', days: Number(s.days) || 0, from: s.from, to: s.to })),
-    refs: refLines(k.refs), why: KP_WHY, contact: k.contact, phone: k.phone,
+    refs: b.kp?.hide_tail ? [] : refLines(k.refs), why: b.kp?.hide_tail ? [] : KP_WHY, nocta: !!b.kp?.hide_tail, contact: k.contact, phone: k.phone,
     cover: b.kp?.cover || '',
     media: (b.kp?.media || []).map(m => ({ url: m.url, kind: m.kind, caption: m.caption || '', group: m.group || '', ...(m.poster ? { poster: m.poster } : {}) }))
   };
@@ -6035,7 +6049,7 @@ function briefAudit(b) {
       else add('ok', 'Цены', `Цена в бюджете клиента (${span})`, 'kp');
       void bottom;
     }
-    if (k.prepay !== 50) add('warn', 'Цены', `Предоплата ${k.prepay}%: обычно берём 50%`, 'kp');
+    if (k.prepay !== 50 && k.pay.length < 2) add('warn', 'Цены', `Предоплата ${k.prepay}%: обычно берём 50%`, 'kp');
   }
   if (k.full > 0 && !out.slice(priceMark).some(x => x.area === 'Цены')) add('ok', 'Цены', `Цены: ${k.base > 0 ? `${rub(k.base)} / ` : ''}${rub(k.full)}`, 'kp');
   (e.options || []).filter(o => o.name && !(optionPrice(b, o) > 0)).forEach(o => add('err', 'Цены', `У опции «${o.name}» нет цены`, 'estimate'));

@@ -358,7 +358,8 @@
       <div class="facts">
         <div><small>Стоимость</small><b class="gold">${E(price)}</b>${perGroup}</div>
         ${d.noplan ? '' : `<div><small>Срок</small><b>${d.days ? `~${d.days} ${plural(d.days, 'рабочий день', 'рабочих дня', 'рабочих дней')}` : 'по плану'}</b></div>`}
-        ${d.prepay ? `<div><small>Оплата</small><b>${d.prepay}% + ${100 - d.prepay}%</b><small class="sub">до старта и после сдачи</small></div>` : ''}
+        ${d.pay?.length > 1 ? `<div><small>Оплата</small><b>${d.pay.length} ${plural(d.pay.length, 'этап', 'этапа', 'этапов')}</b><small class="sub">${E(d.pay.map(x => x.share + '%').join(' + '))}</small></div>`
+          : d.prepay ? `<div><small>Оплата</small><b>${d.prepay}% + ${100 - d.prepay}%</b><small class="sub">до старта и после сдачи</small></div>` : ''}
       </div>
       ${d.intro ? `<p class="intro">${E(d.intro)}</p>` : ''}
     </div></header>
@@ -375,7 +376,7 @@
     ${d.terms?.length ? `<section><div class="read"><h2>Условия</h2><ul>${d.terms.map(t => `<li>${E(t)}</li>`).join('')}</ul></div></section>` : ''}
     ${d.refs?.length ? `<section><div class="read"><h2>Наши работы</h2><ul>${d.refs.map(r => safeUrl(r.url) ? `<li><a href="${E(r.url)}" target="_blank" rel="noopener noreferrer">${E(r.name || r.url)}</a></li>` : `<li>${E(r.name)}</li>`).join('')}</ul></div></section>` : ''}
     ${d.why?.length ? `<section><div class="read"><h2>Почему ADERVIS</h2><ul>${d.why.map(w => `<li>${E(w)}</li>`).join('')}</ul></div></section>` : ''}
-    <footer class="cta"><div class="read">
+    ${d.nocta ? '' : `<footer class="cta"><div class="read">
       <h2>Обсудим?</h2>
       <p>${d.contact ? `${E(d.contact)}, ADERVIS. ` : ''}Ответим на вопросы и покажем, как начнём работу.</p>
       ${tel ? `<a class="btn" href="tel:${E(tel)}">Позвонить ${E(phone)}</a>` : ''}
@@ -383,7 +384,7 @@
       <button type="button" class="btn ghost" data-smeta="xlsx">Смета в Excel</button>
       <a class="btn ghost" href="https://adervis.ru" target="_blank" rel="noopener noreferrer">adervis.ru</a>
     </div></footer>
-    ${tel ? `<div class="bar"><a class="btn" href="tel:${E(tel)}">Позвонить</a></div>` : ''}
+    ${tel ? `<div class="bar"><a class="btn" href="tel:${E(tel)}">Позвонить</a></div>` : ''}`}
     ${smetaPrint(d)}`;
     if (preview) root.insertAdjacentHTML('afterbegin', '<p class="teamnote">Просмотр команды: клиенту не засчитан, уведомление не придёт</p>');
     mountEstimate(e, d);
