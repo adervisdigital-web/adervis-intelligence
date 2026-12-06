@@ -3022,28 +3022,34 @@ function todayPanel(skip = '') {
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(x.when)) ? daysAgo(x.when) : 0;
     return d > 0 ? `просрочено ${d} дн.` : 'просрочено';
   };
+  // 06.12 (Артём: «улучшить по дизайну»): одна карточка на дело, кнопки внутри неё тихой панелью справа —
+  // правый край ровный, кнопки не висят снаружи; на узком экране панель уходит под текст во всю ширину.
+  const btn = (attrs, ic, label, cls = '') => `<button class="todaybtn${cls}" ${attrs}>${icon(ic, 15)}<span>${label}</span></button>`;
   const row = x => {
-    const r = todayRef(x.ref), last = r?.leadId && clientLog(r.leadId)[0];
+    const r = todayRef(x.ref), last = r?.leadId && clientLog(r.leadId)[0], st = staleLead(x.ref);
+    const later = btn(`data-action="snooze" data-id="${E(x.ref)}" title="Перенести на завтра"`, 'next', 'Завтра');
     const acts = r ? `<div class="todayacts" role="group" aria-label="Что с клиентом «${E(x.title)}»">
-        <button class="qmbtn" data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="reply">${icon('chat', 14)} Ответил</button>
-        <button class="qmbtn" data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="silent">${icon('time', 14)} Молчит</button>
-        <button class="qmbtn" data-action="snooze" data-id="${E(x.ref)}" title="Перенести на завтра">${icon('next', 14)} Завтра</button>
-        ${staleLead(x.ref) ? `<button class="qmbtn" data-action="leadstale" data-id="${E(staleLead(x.ref).id)}" title="Молчит две недели и дольше: закрыть заявку">${icon('close', 14)} Закрыть</button>` : ''}</div>`
-      : /^pr:/.test(x.ref) ? `<div class="todayacts"><button class="qmbtn" data-action="snooze" data-id="${E(x.ref)}">${icon('next', 14)} Завтра</button></div>` : '';
-    return `<li class="todayli tone-${TODAY_TONE[x.ref.slice(0, x.ref.indexOf(':'))] || 'gold'}">
+        ${btn(`data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="reply" title="Клиент ответил: вставить ответ, выбрать шаг"`, 'chat', 'Ответил')}
+        ${btn(`data-action="qmove" data-kind="${r.kind}" data-id="${E(r.id)}" data-m="silent" title="Клиент молчит: готовое напоминание"`, 'time', 'Молчит')}
+        ${later}
+        ${st ? btn(`data-action="leadstale" data-id="${E(st.id)}" title="Молчит две недели и дольше: закрыть заявку"`, 'close', 'Закрыть', ' todayx') : ''}</div>`
+      : /^pr:/.test(x.ref) ? `<div class="todayacts">${later}</div>` : '';
+    return `<li class="todayli tone-${TODAY_TONE[x.ref.slice(0, x.ref.indexOf(':'))] || 'gold'}${x.late ? ' islate' : ''}">
       <button class="todayrow${x.late ? ' late' : ''}" data-action="todayopen" data-id="${E(x.ref)}">
-        <span class="todayicon">${icon(x.ic, 16)}</span>
+        <span class="todayicon">${icon(x.ic, 17)}</span>
         <span class="todaytext"><b>${E(x.title)}</b><small>${E(x.what)}</small>${last ? `<small class="todaylast">${icon('chat', 11)} ${E(shortDate(last.on_date))}: ${E(last.title)}</small>` : ''}</span>
         <span class="todaywhen">${when(x)}</span></button>${acts}</li>`;
   };
-  const group = (title, items) => items.length ? `<li class="todaygroup" aria-hidden="true">${title} · ${items.length}</li>${items.map(row).join('')}` : '';
+  const group = (title, items, cls = '') => items.length ? `<li class="todaygroup${cls}" aria-hidden="true">${title}<span>${items.length}</span></li>${items.map(row).join('')}` : '';
+  const lateN = list.filter(x => x.late).length;
   return `<div class="card todaycard">
     <div class="head todayhead"><h2>На сегодня</h2>
-      <small class="muted">${list.length ? `${list.length} ${plural(list.length, 'дело', 'дела', 'дел')}${list.some(x => x.late) ? ` · просрочено ${list.filter(x => x.late).length}` : ''}` : 'собирается из заявок, компаний, кампаний и плана'}</small>
+      ${list.length ? `<span class="todaycounts"><span class="todaycount">${list.length} ${plural(list.length, 'дело', 'дела', 'дел')}</span>${lateN ? `<span class="todaycount late">${icon('time', 12)} просрочено ${lateN}</span>` : ''}</span>`
+        : '<small class="muted">собирается из заявок, компаний, кампаний и плана</small>'}
       ${clients ? `<button class="primary todayreview" data-action="qtoday" title="Окно «Что с клиентом» по очереди для всех клиентских дел">${icon('chat', 15)} Пройтись по всем · ${clients}</button>` : ''}</div>
-    ${shown.length ? `<ul class="todaylist">${late.length && now.length ? group('Просрочено', late) + group('Сегодня', now) : shown.map(row).join('')}</ul>
+    ${shown.length ? `<ul class="todaylist">${late.length && now.length ? group('Просрочено', late, ' late') + group('Сегодня', now) : shown.map(row).join('')}</ul>
       ${list.length > shown.length ? `<p class="muted">И ещё ${list.length - shown.length}: откройте заявки и поиск клиентов.</p>` : ''}
-      <p><button class="linkbtn" data-action="digest">${icon('telegram', 14)} Получать это в Telegram каждое утро</button></p>`
+      <div class="todayfoot"><button class="linkbtn" data-action="digest">${icon('telegram', 14)} Получать это в Telegram каждое утро</button></div>`
       : '<p class="muted todayempty">Срочного нет. Хорошее время написать новым компаниям из поиска клиентов.</p>'}
   </div>`;
 }

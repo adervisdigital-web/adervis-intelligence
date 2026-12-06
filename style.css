@@ -3323,7 +3323,58 @@ textarea.sctext{min-height:340px;font-family:var(--font-ui);line-height:1.5}
 .todaytext small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .todaylast{color:var(--ink);opacity:.8;margin-top:3px}
 .todaylast svg{vertical-align:-1px}
-.todayacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-@media (min-width:1100px){.todayli{flex-wrap:nowrap}.todayacts{flex:none}}
-@media (max-width:1099px){.todayacts{width:100%;padding-left:44px}}
-@media (max-width:720px){.todayacts{padding-left:0}.todayreview{width:100%;justify-content:center}}
+
+/* «На сегодня» v2 (06.12, Артём: «улучшить по дизайну»): одна карточка на дело, кнопки внутри тихой панелью,
+   ровный правый край; счётчики плашками; группы с линией; подвал тише. Раскладка от ширины самой карточки
+   (container query): на главной она стоит и в широкой, и в узкой колонке. */
+.todaycard{container:today / inline-size}
+.todayhead{margin:0 0 16px;gap:10px 14px}
+.todaycounts{display:flex;gap:6px;flex-wrap:wrap;margin-right:auto}
+.todaycount{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:600;
+  background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--muted)}
+.todaycount.late{background:color-mix(in srgb,#ef4444 14%,transparent);color:#c53030}
+html[data-theme=dark] .todaycount.late{color:#ff8a8a}
+.todaylist{gap:8px}
+.todaygroup{display:flex;align-items:center;gap:8px;margin:12px 0 0}
+.todaygroup span{min-width:18px;padding:0 6px;border-radius:99px;text-align:center;background:color-mix(in srgb,var(--ink) 8%,transparent);letter-spacing:0}
+.todaygroup::after{content:'';flex:1;height:1px;background:var(--line)}
+.todaygroup.late{color:#c53030}
+html[data-theme=dark] .todaygroup.late{color:#ff8a8a}
+.todaygroup.late span{background:color-mix(in srgb,#ef4444 14%,transparent)}
+.todayli{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:14px;
+  background:color-mix(in srgb,var(--acc) 4%,var(--panel));transition:border-color .15s,box-shadow .15s}
+.todayli:hover{border-top-color:color-mix(in srgb,var(--acc) 45%,var(--line));border-right-color:color-mix(in srgb,var(--acc) 45%,var(--line));
+  border-bottom-color:color-mix(in srgb,var(--acc) 45%,var(--line));box-shadow:0 6px 20px -12px color-mix(in srgb,var(--acc) 60%,transparent)}
+.todayli.islate{border-left-color:#ef4444;background:color-mix(in srgb,#ef4444 6%,var(--panel))}
+.todayli.islate:hover{border-top-color:color-mix(in srgb,#ef4444 40%,var(--line));border-right-color:color-mix(in srgb,#ef4444 40%,var(--line));
+  border-bottom-color:color-mix(in srgb,#ef4444 40%,var(--line));box-shadow:0 6px 20px -12px color-mix(in srgb,#ef4444 60%,transparent)}
+.todayli .todayrow,.todayli .todayrow.late{flex:1 1 100%;min-width:0;border:0;border-radius:13px;background:transparent;padding:12px 14px;
+  grid-template-columns:38px minmax(0,1fr) auto;gap:14px;min-height:64px}
+.todayli .todayrow:hover{border:0}
+.todayli .todayicon{width:38px;height:38px;border-radius:11px}
+.todayli .todaytext{gap:3px}
+.todayli .todaytext b{font-size:15px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* узкая карточка: кнопки строкой под текстом, поровну */
+.todayacts{flex:1 1 100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;margin:0 12px;padding:6px 0 8px;border-top:1px solid var(--line)}
+.todaybtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 8px;border:0;border-radius:10px;background:transparent;
+  color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .12s,color .12s}
+.todaybtn:hover,.todaybtn:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+.todaybtn.todayx:hover,.todaybtn.todayx:focus-visible{background:color-mix(in srgb,#ef4444 12%,transparent);color:#c53030}
+html[data-theme=dark] .todaybtn.todayx:hover{color:#ff8a8a}
+/* широкая карточка: панель справа одной ширины во всех строках, правый край ровный */
+@container today (min-width:860px){
+  .todayli{flex-wrap:nowrap}
+  .todayli .todayrow,.todayli .todayrow.late{flex:1 1 auto}
+  .todayacts{flex:none;width:410px;display:flex;justify-content:flex-start;margin:12px 0;padding:0 8px 0 10px;border-top:0;border-left:1px solid var(--line)}
+  .todaybtn{padding:0 11px}
+}
+@container today (max-width:480px){
+  .todayli .todayrow,.todayli .todayrow.late{grid-template-columns:32px minmax(0,1fr)}
+  .todayli .todayicon{width:32px;height:32px}
+  .todayli .todaywhen{grid-column:2;justify-self:start}
+  .todaybtn{font-size:12.5px;gap:4px;padding:0 2px}
+}
+.todayfoot{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.todayfoot .linkbtn{color:var(--muted);text-decoration:none;font-weight:600;min-height:36px}
+.todayfoot .linkbtn:hover{color:var(--ink)}
+@media (max-width:720px){.todaybtn{min-height:40px}.todayreview{width:100%;justify-content:center}}
