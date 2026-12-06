@@ -5832,7 +5832,8 @@ function estimateDoc(b) {
   return {
     k, two, groups, subtotals: !!e.subtotals, date: new Date(k.date + 'T00:00:00').toLocaleDateString('ru', { day: 'numeric', month: 'long', year: 'numeric' }),
     options: (e.options || []).filter(o => o.name).map(o => ({ name: o.name, why: o.why || '', price: optionPrice(b, o) })),
-    terms: [payText(k), revText(k.revisions), k.terms].filter(Boolean)
+    // условия с новой строки — отдельными пунктами, а не одним абзацем
+    terms: [payText(k), revText(k.revisions), ...String(k.terms || '').split(/\n+/).map(t => t.trim())].filter(Boolean)
   };
 }
 // Смета текстом: вставить в мессенджер или письмо как есть.
