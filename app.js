@@ -41,6 +41,10 @@ const icon = (name, size = 20, weight = 'regular') => {
     : '';
 };
 
+// Пустой раздел по DESIGN.md: значок, что здесь будет, кнопка первого шага.
+const emptyCard = (ic, title, text, btn = '') =>
+  `<div class="card empty emptyfirst"><span class="emptyic">${icon(ic, 26)}</span><h2>${title}</h2><p>${text}</p>${btn}</div>`;
+
 const rtf = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
 function ago(iso) {
   const sec = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -1617,9 +1621,9 @@ function renderDecisions() {
     + (done.length ? `<div class="head"><h2>Завершённые</h2><small class="muted">опыт компании</small></div>
         <div class="grid three">${done.map(card).join('')}</div>` : '')
     + (db.decisions.length && !all.length ? `<div class="card empty">По запросу ничего не нашлось. Очистите поле — вернётся весь журнал.</div>` : '')
-    + (!db.decisions.length ? `<div class="card empty"><h2>Журнал пуст</h2>
-        <p>Записывайте сюда решения: нанимать ли монтажёра, поднимать ли цены, брать ли клиента.
-        Через полгода будет видно, какие из них оказались верными.</p></div>` : '');
+    + (!db.decisions.length ? emptyCard('decisions', 'Журнал пуст',
+        'Записывайте сюда решения: нанимать ли монтажёра, поднимать ли цены, брать ли клиента. Через полгода будет видно, какие из них оказались верными.',
+        '<button class="primary" data-action="newdecision">+ Первое решение</button>') : '');
 }
 
 function editDecision(id) {
@@ -1761,10 +1765,9 @@ function renderAds() {
     `<button class="primary" data-action="newcampaign">+ Кампания</button>`);
 
   if (!db.campaigns.length) {
-    return head + adsBlock() + `<div class="card empty"><h2>Кампаний пока нет</h2>
-      <p>Заведите кампанию: канал, цель, сроки и бюджет. Приложение соберёт ссылку с UTM-метками —
-      её ставят в объявление, и заявки с сайта сами покажут, откуда пришли.</p>
-      <p>Заявку можно привязать к кампании и вручную — в карточке заявки.</p></div>`;
+    return head + adsBlock() + emptyCard('ads', 'Кампаний пока нет',
+      'Заведите кампанию: канал, цель, сроки и бюджет. Приложение соберёт ссылку с UTM-метками, её ставят в объявление, и заявки с сайта сами покажут, откуда пришли. Заявку можно привязать и вручную, в её карточке.',
+      '<button class="primary" data-action="newcampaign">+ Первая кампания</button>');
   }
 
   const metrics = adsBlock() + `<div class="grid metrics">${[
@@ -3865,8 +3868,9 @@ function renderProspects() {
           .map(([v, ic, t]) => v ? `<span title="${t}" aria-label="${t}">${icon(ic, 15)}</span>` : '').join('') || '<small class="muted">нет</small>'}</td>
         <td>${tag(p.status)}</td><td><small>${ago(p._at)}</small></td>${rowActs('delprospect', p.id, p.name)}</tr>`).join('')}</tbody></table></div>
     ${rows.length ? '' : '<div class="card empty">Под отбор ничего не подошло.</div>'}`
-    : `<div class="card empty"><h2>Список пуст</h2><p>Найдите организации по виду бизнеса и городу или добавьте компанию вручную.
-      Лучше всего работают те, кому нужен визуал прямо сейчас: открылись недавно, запускают новый продукт, выходят на маркетплейсы.</p></div>`;
+    : emptyCard('clients', 'Список пуст',
+      'Найдите организации по виду бизнеса и городу в блоке выше или добавьте компанию вручную. Лучше всего работают те, кому нужен визуал прямо сейчас: открылись недавно, запускают новый продукт, выходят на маркетплейсы.',
+      '<button data-action="newprospect">+ Добавить вручную</button>');
 
   return head + tools + funnel + nichesCard() + `<div class="head"><h2>Компании</h2></div>` + list
     + `<div class="notice">Собираем только контакты организаций с их публичных страниц. Пишем лично и по делу —

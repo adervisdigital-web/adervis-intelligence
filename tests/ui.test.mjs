@@ -605,6 +605,7 @@ await page.screenshot({ path: path.join(OUT, 'intel-home.png') });
 check('раздела «Деньги» в меню больше нет', (await page.$$('#nav button[data-page=money]')).length === 0);
 await nav('ads');
 check('пустая реклама объясняет, что завести и зачем', (await page.textContent('#view')).includes('Кампаний пока нет'));
+check('в пустой рекламе есть кнопка первой кампании', !!(await page.$('.emptyfirst [data-action=newcampaign]')));
 const addCampaign = async (name, ch, budget, spent) => {
   await page.click('[data-action=newcampaign]');
   await page.fill('#cpf input[name=name]', name);
@@ -692,7 +693,8 @@ check('обзор предупреждает о кампании, которая
 // --- 1г. решения
 await nav('decisions');
 check('пустой журнал решений объясняет смысл', (await page.textContent('#view')).includes('Через полгода будет видно'));
-await page.click('[data-action=newdecision]');
+check('в пустом журнале есть кнопка первого решения', !!(await page.$('.emptyfirst [data-action=newdecision]')));
+await page.click('.emptyfirst [data-action=newdecision]');
 await page.fill('#df input[name=title]', 'Поднять цены на монтаж на 20%');
 await page.fill('#df textarea[name=why]', 'Загрузка на пределе, отказываем каждому третьему.');
 await page.fill('#df input[name=measure]', 'Не потеряем больше одного клиента из пяти');
@@ -1411,6 +1413,7 @@ await page.screenshot({ path: path.join(OUT, 'intel-metrics.png'), fullPage: tru
 // --- 5з. поиск клиентов
 await nav('prospects');
 check('пустой список объясняет, с чего начать', (await page.textContent('#view')).includes('Список пуст'));
+check('в пустом списке можно добавить компанию вручную', !!(await page.$('.emptyfirst [data-action=newprospect]')));
 await page.evaluate(() => {
   window.__ORGS__ = [
     { external_id: '101', name: 'Зерно', address: 'Пермь, Ленина, 50', category: 'Кофейня', website: 'https://zerno-perm.ru', phone: '+7 (342) 200-10-20', hours: '8–22' },

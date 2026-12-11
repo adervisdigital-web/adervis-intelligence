@@ -3378,3 +3378,12 @@ html[data-theme=dark] .todaybtn.todayx:hover{color:#ff8a8a}
 .todayfoot .linkbtn{color:var(--muted);text-decoration:none;font-weight:600;min-height:36px}
 .todayfoot .linkbtn:hover{color:var(--ink)}
 @media (max-width:720px){.todaybtn{min-height:40px}.todayreview{width:100%;justify-content:center}}
+
+/* Пустой раздел: значок, что здесь будет, кнопка первого шага (DESIGN.md, п. 3). */
+.card.emptyfirst{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:36px 24px}
+.card.emptyfirst h2{margin:2px 0 0}
+.card.emptyfirst p{max-width:560px;margin:0;color:var(--muted);line-height:1.5}
+.card.emptyfirst button{margin-top:6px}
+.emptyic{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--gold-bg);color:var(--ink)}
+html[data-theme=dark] .emptyic{color:var(--gold)}
+.card.emptyfirst:before{display:none}
