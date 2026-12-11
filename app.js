@@ -5699,7 +5699,7 @@ function bfKp(b) {
       <p class="muted">В этих полях: «## » — подзаголовок, «- » — пункт списка, «1. » — шаг, «**слово**» — жирный, пустая строка — новый абзац.</p>
       <label for="kprefs">Наши работы и референсы — по одной в строке: «название — ссылка»</label>
       <textarea class="input" id="kprefs" data-bf="kp.refs" maxlength="3000" rows="4">${E(k.refs)}</textarea>
-      <label class="check"><input type="checkbox" data-bf="kp.hide_tail" ${b.kp?.hide_tail ? 'checked' : ''}> Не показывать клиенту «Наши работы», «Почему ADERVIS» и блок «Обсудим?» внизу</label>
+      <label class="checkitem kptail"><input type="checkbox" data-bf="kp.hide_tail" ${b.kp?.hide_tail ? 'checked' : ''}><span>Не показывать клиенту «Наши работы», «Почему ADERVIS» и блок «Обсудим?» внизу</span></label>
       <label for="kpterms">Условия</label><textarea class="input" id="kpterms" data-bf="kp.terms" maxlength="2000" rows="3">${E(k.terms)}</textarea>
       <p class="muted">Подсказка из сметы: полный — ${rub(suggested(b, 'full'))}${hasBase(b) ? `, базовый — ${rub(suggested(b, 'base'))}` : ''} (середина вилки с запасом).</p>
       <div class="kplinkbox${kpStale(b) ? ' stale' : ''}" id="kplinkbox">${kpLinkBox(b)}</div>

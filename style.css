@@ -3408,3 +3408,18 @@ html[data-theme=dark] .nettab.on b{color:#8a6410}
 .empty:before{content:none}
 .card.emptyfirst.scempty{max-width:none;margin:0}
 .card.emptyfirst h2{color:var(--ink)}
+/* Телефон, шапка брифа: кнопок стало четыре (голосовая сводка, CRM, «Молчит», изменить),
+   в одну строку они не влезали — значки вылезали за край. Переносим по две. */
+@media(max-width:720px){
+  .bfhead .headactions{flex-wrap:wrap}
+  .bfhead .headactions>button{flex:1 1 calc(50% - 4px);min-width:max-content}
+  .bfhead .headactions>.bfeditbtn{flex:0 0 44px;min-width:44px}
+  .bfhead .headactions>button .ic{flex:none}
+}
+/* Вкладка «КП»: поля в сетке на всю ячейку (цена, подписи и телефоны обрезались),
+   галочка «не показывать хвост» как остальные, превью едет рядом с формой. */
+.bfkp .formgrid .input{width:100%}
+.bfkp .card label.checkitem{display:flex;font-size:13px;color:var(--ink);margin:14px 0 4px}
+@media(min-width:901px){
+  #view .bfkp .kppreview{position:sticky;top:96px;max-height:calc(100vh - 112px);overflow:auto;scrollbar-width:thin}
+}
