@@ -5534,7 +5534,7 @@ function bfEstimate(b) {
   const line = (it, i) => `<div class="estline${it.fold ? ' folded' : ''}${(it.variant || 'both') !== 'both' ? ' var-' + it.variant : ''}">
       <span class="estgrip" aria-hidden="true"></span>
       <div class="estname"><input class="input estn" data-bf="estimate.items.${i}.name" maxlength="200" value="${E(it.name)}" aria-label="Работа">
-        <input class="input esthint bfhint" data-bf="estimate.items.${i}.hint" maxlength="400" value="${E(it.hint || '')}" placeholder="Пояснение для клиента: что это и зачем" aria-label="Пояснение для клиента"></div>
+        <input class="input esthint bfhint" data-bf="estimate.items.${i}.hint" maxlength="400" value="${E(it.hint || '')}" placeholder="Пояснение для клиента" title="Что это и зачем: клиент увидит эту строку в смете" aria-label="Пояснение для клиента"></div>
       <div class="estrole">${roleSel(`estimate.items.${i}.role`, it.role)}${it.role === 'cost' ? '' : `<input class="input estrate${Number(it.rate) > 0 ? ' on' : ''}" type="number" min="0" step="50"
           data-bf="estimate.items.${i}.rate" value="${Number(it.rate) > 0 ? E(it.rate) : ''}" placeholder="${E(num(Math.round(rateIn(b, it.role))))}"
           title="Своя ставка ₽/ч только для этой строки. Пусто: ставка роли" aria-label="Своя ставка для «${E(it.name)}», ₽ в час">`}</div>
@@ -5623,7 +5623,7 @@ function bfPlan(b) {
   return `<div class="card"><div class="head" style="margin:0 0 6px"><h2 style="margin:0">План работ</h2>
       <div><label for="bfstart" class="muted">Старт</label> <input class="input" id="bfstart" type="date" data-bf="kp.start" value="${E(start)}"></div></div>
     <p class="muted">Дни — рабочие. Даты считаются от старта без выходных${b.kp?.hide_plan ? '. План только для студии: в КП его нет' : ' и попадают в КП'}.</p>
-    <label class="check bfhideplan"><input type="checkbox" data-bf="kp.hide_plan" ${b.kp?.hide_plan ? 'checked' : ''}> Не показывать клиенту этапы и сроки</label>
+    <label class="checkitem bfhideplan"><input type="checkbox" data-bf="kp.hide_plan" ${b.kp?.hide_plan ? 'checked' : ''}><span>Не показывать клиенту этапы и сроки</span></label>
     ${(b.plan || []).length ? `<ol class="bfplan">${b.plan.map((s, i) => `<li>
       <div class="bfplanrow"><input class="input" data-bf="plan.${i}.stage" maxlength="150" value="${E(s.stage)}" aria-label="Этап">
         <input class="input bfdays" type="number" min="1" max="60" data-bf="plan.${i}.days" value="${E(s.days)}" aria-label="Рабочих дней">

@@ -3423,3 +3423,21 @@ html[data-theme=dark] .nettab.on b{color:#8a6410}
 @media(min-width:901px){
   #view .bfkp .kppreview{position:sticky;top:96px;max-height:calc(100vh - 112px);overflow:auto;scrollbar-width:thin}
 }
+/* Смета: роль («Моушн-дизайнер», «3D-художник») обрезалась в 190 px, а «В обоих» занимало 250.
+   Роли больше места, часам впритык. */
+@media(min-width:1101px){.estline{grid-template-columns:16px minmax(0,1fr) 230px 132px 180px 70px}.esthours .input{width:50px}}
+.esthours{min-width:0}
+/* «Не показывать клиенту этапы и сроки» — галочка как остальные */
+.card label.checkitem.bfhideplan{display:flex;font-size:14px;color:var(--ink);margin:4px 0 12px}
+/* Телефон, вкладки брифа:
+   «Смета» — кнопки шапки уводили страницу вбок, переносим;
+   «План» — название этапа сжималось до четырёх букв, ставим его своей строкой;
+   «Проверка» — текст замечания зажат кнопкой, кнопку переносим под текст. */
+@media(max-width:720px){
+  .head > .headactions{flex-wrap:wrap}
+  .bfplanrow .input:first-child{flex:1 1 100%}
+  .audarea li{flex-wrap:wrap}
+  .audarea li span{flex:1 1 calc(100% - 30px)}
+  .audarea li > button,.audarea li > a{margin-left:25px}
+}
+@media(max-width:720px){.estbar .headactions{flex-wrap:wrap;min-width:0;max-width:100%}}
