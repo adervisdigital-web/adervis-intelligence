@@ -3245,7 +3245,7 @@ function homeSignals() {
     }
     const e = st.engagement, last = e?.last_at ? Date.parse(e.last_at) : 0;
     if (last && now - last < LIVE_MS) push(1, 'gold', 'eye', `${who} читает КП прямо сейчас`, kpEngage(e) || 'открыли страницу', [open, 'Написать клиенту'], true, e.last_at, 'br:' + b.id);
-    else if (st.last_view_at && now - Date.parse(st.last_view_at) < 864e5) push(3, 'gold', 'eye', `${who} открывал КП`, kpEngage(e) || `${st.views} ${plural(st.views, 'раз', 'раза', 'раз')}`, [open, 'Предложить созвон'], false, st.last_view_at, 'br:' + b.id);
+    else if (st.last_view_at && now - Date.parse(st.last_view_at) < 864e5) push(3, 'gold', 'eye', `${who} открывал КП`, kpEngage(e) || (Number(st.views) > 0 ? `${st.views} ${plural(st.views, 'раз', 'раза', 'раз')}` : 'открыли страницу'), [open, 'Предложить созвон'], false, st.last_view_at, 'br:' + b.id);
   }
   for (const l of db.leads.filter(l => l.status === 'Новое' && daysAgo(l.came_on) <= 2)) {
     push(2, 'gold', 'leads', l.source === 'Сайт' ? `Заявка с сайта: ${l.name}` : `Новая заявка: ${l.name}`, l.request || l.source,
@@ -3345,11 +3345,11 @@ function renderHome() {
   const wonSum = won.reduce((n, b) => n + kpPrice(b), 0);
   const a = adStats(), ls = leadStats(), reach = totals(), sd = stockView.res?.data;
   const minis = [
-    ['Идут кампании', db.campaigns.length ? a.running.length : '<span class="vnone">нет данных</span>',
+    ['Идут кампании', db.campaigns.length ? a.running.length : '<span class="vnone">Пока нет данных</span>',
       !db.campaigns.length ? 'Заведите кампанию в «Рекламе»' : a.running.length ? `потрачено ${num(a.runningSpent)} из ${num(a.runningBudget)}` : 'ни одна не запущена', 'ads'],
-    ['Цена заявки', a.cpl === null ? '<span class="vnone">нет данных</span>' : num(a.cpl), a.leads ? `заявок из кампаний: ${a.leads}` : 'заявок из кампаний пока нет', 'ads'],
-    ['Заявки за 30 дней', db.leads.length ? ls.recent : '<span class="vnone">нет данных</span>', db.leads.length ? `${ls.inWork} в работе · сделок ${ls.won.length}` : 'ни одного обращения не записано', 'leads'],
-    ['Охват публикаций', reach.posts ? num(reach.views) : '<span class="vnone">нет данных</span>', reach.posts ? `по последним замерам · публикаций: ${reach.posts}` : 'замеров пока нет', 'analytics']
+    ['Цена заявки', a.cpl === null ? '<span class="vnone">Пока нет данных</span>' : num(a.cpl), a.leads ? `заявок из кампаний: ${a.leads}` : 'заявок из кампаний пока нет', 'ads'],
+    ['Заявки за 30 дней', db.leads.length ? ls.recent : '<span class="vnone">Пока нет данных</span>', db.leads.length ? `${ls.inWork} в работе · сделок ${ls.won.length}` : 'ни одного обращения не записано', 'leads'],
+    ['Охват публикаций', reach.posts ? num(reach.views) : '<span class="vnone">Пока нет данных</span>', reach.posts ? `по последним замерам · публикаций: ${reach.posts}` : 'замеров пока нет', 'analytics']
   ];
   const gaps = [...businessGaps(), ...chainGaps(chainStats())].slice(0, 3);
 
@@ -4964,7 +4964,7 @@ function renderBriefs() {
   const lateN = open.filter(x => x.next_on && x.next_on < today()).length;
   const pulse = list.length ? `<section class="leadstats bfpulse" aria-label="Брифы в цифрах">
     ${[['В работе', open.length, 'брифов на шагах до сделки', 'gold'],
-       ['Сумма КП в работе', kpSum ? num(kpSum) + ' ₽' : '<span class="vnone">нет сумм</span>', 'по ценам из КП или середине сметы', 'violet'],
+       ['Сумма КП в работе', kpSum ? num(kpSum) + ' ₽' : '<span class="vnone">Пока нет сумм</span>', 'по ценам из КП или середине сметы', 'violet'],
        ['Просрочено шагов', lateN, lateN ? 'начните с них' : 'всё в срок', lateN ? 'red' : 'green'],
        ['Сделок', list.filter(x => x.stage === 'Сделка').length, `отказов: ${list.filter(x => x.stage === 'Отказ').length}${silent.length ? ` · молчат: ${silent.length}` : ''}`, 'green']]
       .map(([a, b, c, tone]) => `<div class="metric tone-${tone}"><small>${a}</small><b class="value">${b}</b><span>${c}</span></div>`).join('')}
