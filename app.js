@@ -42,8 +42,8 @@ const icon = (name, size = 20, weight = 'regular') => {
 };
 
 // Пустой раздел по DESIGN.md: значок, что здесь будет, кнопка первого шага.
-const emptyCard = (ic, title, text, btn = '') =>
-  `<div class="card empty emptyfirst"><span class="emptyic">${icon(ic, 26)}</span><h2>${title}</h2><p>${text}</p>${btn}</div>`;
+const emptyCard = (ic, title, text, btn = '', cls = '') =>
+  `<div class="card empty emptyfirst${cls ? ' ' + cls : ''}"><span class="emptyic">${icon(ic, 26)}</span><h2>${title}</h2><p>${text}</p>${btn}</div>`;
 
 const rtf = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
 function ago(iso) {
@@ -1979,8 +1979,7 @@ function renderScenarios() {
       <button data-action="scplan">${icon('calendar', 15)} В контент-план · ${pick.length}</button>` : ''}
       <button class="primary" data-action="scnew">+ Сценарий</button></div>`);
   if (!list.length) {
-    return head + `<div class="empty scempty">${icon('script', 28)}<p>Здесь будут сценарии роликов и постов до того, как они встанут в план. Их можно скачать PDF-файлом и отправить тому, кто снимает.</p>
-      <button class="primary" data-action="scnew">+ Первый сценарий</button></div>`;
+    return head + emptyCard('script', 'Сценариев пока нет', 'Здесь будут сценарии роликов и постов до того, как они встанут в план. Их можно скачать PDF-файлом и отправить тому, кто снимает.', '<button class="primary" data-action="scnew">+ Первый сценарий</button>', 'scempty');
   }
   const tabs = who.length > 1 ? `<div class="nettabs" role="group" aria-label="Кто в кадре">${['Все', ...who].map(w =>
     `<button class="nettab${scenWho === w ? ' on' : ''}" data-action="scwho" data-id="${E(w)}" aria-pressed="${scenWho === w}">${icon(w === 'Все' ? 'script' : 'portrait', 16)}<span>${E(w)}</span>
@@ -2219,7 +2218,7 @@ function renderContentPlan() {
   }
 
   const empty = !db.content.length
-    ? `<div class="card empty"><h2>План пуст</h2><p>Нажмите «План на месяц» — Claude разложит публикации по дням, рубрикам и площадкам. Или подтяните то, что уже вышло: выберите Telegram или YouTube сверху.</p></div>`
+    ? emptyCard('content', 'План пуст', 'Claude разложит публикации по дням, рубрикам и площадкам. Или подтяните то, что уже вышло: выберите Telegram или YouTube сверху.', `<button class="primary" data-action="aiplan">${icon('ai', 15)} План на месяц</button>`)
     : '';
   return head + (db.content.length ? planPulse(items) : '') + tabs + panel + toolbar + (empty || body);
 }
@@ -3536,8 +3535,7 @@ function renderMagnets() {
   const head = heading('Лид-магниты', 'Что даём бесплатно в обмен на контакт — и какой платный шаг идёт следом. Заявка привязывается к магниту, который её принёс.',
     `<button class="primary" data-action="newmagnet">+ Лид-магнит</button>`);
   if (!db.lead_magnets.length) {
-    return head + `<div class="card empty"><h2>Лид-магнитов нет</h2><p>Начните с одного: бесплатный разбор, калькулятор цены или шаблон.
-      Главное — чтобы после него был понятный платный шаг.</p></div>`;
+    return head + emptyCard('gift', 'Лид-магнитов нет', 'Начните с одного: бесплатный разбор, калькулятор цены или шаблон. Главное, чтобы после него был понятный платный шаг.', '<button class="primary" data-action="newmagnet">+ Первый лид-магнит</button>');
   }
   const working = db.lead_magnets.filter(m => m.status === 'Работает');
   const fromMagnets = db.leads.filter(l => l.magnet_id);
@@ -4973,7 +4971,7 @@ function renderBriefs() {
     + shelf('done', 'Закрытые', 'Сделки и отказы', done);
   return head + (list.length ? '' : chain) + pulse + (list.length ? (open.length ? `<div class="grid three bfgrid">${open.map(briefCard).join('')}</div>`
       : '<div class="card empty"><h2>Все брифы на полках</h2><p>В работе пусто: ниже те, кто молчит, и закрытые.</p></div>') + shelves
-    : `<div class="card empty"><h2>Брифов пока нет</h2><p>Пришло ТЗ? Нажмите «+ Бриф», вставьте текст или загрузите .docx — разбор разложит его на работы и вопросы, приложение посчитает вилку по вашим ставкам.</p></div>`);
+    : emptyCard('proposal', 'Брифов пока нет', 'Пришло ТЗ? Вставьте текст или загрузите .docx: разбор разложит его на работы и вопросы, приложение посчитает вилку по вашим ставкам.', '<button class="primary" data-action="bfnew">+ Первый бриф</button>'));
 }
 
 // Что клиент сделал с КП-ссылкой — для карточек брифов. Грузим раз в минуту,
@@ -7234,7 +7232,7 @@ function renderKeywords() {
     : 'Ключевые фразы для таргета в соцсетях: набор — сегмент аудитории. Фразы копируются столбиком прямо в рекламный кабинет, а кампания показывает, какой набор приводит продажи и заявки.',
     `<button class="primary" data-action="newks">+ Набор фраз</button>`);
   if (!db.keyword_sets.length) {
-    return head + `<div class="card empty"><h2>Наборов пока нет</h2><p>Заведите набор: фразы, которые ищет ваша аудитория, и минус-фразы, которые отсекают случайных людей.</p></div>`;
+    return head + emptyCard('key', 'Наборов пока нет', 'Заведите набор: фразы, которые ищет ваша аудитория, и минус-фразы, которые отсекают случайных людей.', '<button class="primary" data-action="newks">+ Первый набор</button>');
   }
   const onPlatform = db.keyword_sets.filter(k => (kwPlatform === 'direct') === isDirect(k));
   const platforms = `<div class="seg kwplatforms" role="group" aria-label="Площадка">${[['social', 'Соцсети'], ['direct', 'Яндекс Директ']].map(([id, t]) =>
@@ -7928,9 +7926,7 @@ function renderGraph() {
     graph.oy = GRAPH_H * (1 - 1 / graph.scale) / 2;
   }
   if (!nodes.length) {
-    return `<div class="card empty"><h2>Связывать пока нечего</h2>
-      <p>Карта рисуется по записям: база знаний, брендбук, публикации, решения и заявки.
-      Добавьте несколько — и станет видно, что с чем связано.</p></div>`;
+    return emptyCard('chain', 'Связывать пока нечего', 'Карта рисуется по записям: база знаний, брендбук, публикации, решения и заявки. Добавьте несколько, и станет видно, что с чем связано.', '<button data-page="knowledge">Открыть базу знаний</button>');
   }
   const near = new Set();
   if (graph.focus) {
@@ -9705,10 +9701,7 @@ function renderLeads() {
     `<button class="primary" data-action="newlead">+ Заявка</button>`);
 
   if (!db.leads.length) {
-    return head + `<div class="card empty"><h2>Обращений пока не записано</h2>
-      <p>Записывайте каждое: звонок, письмо, сообщение в директ. Главное поле — откуда узнали.</p>
-      <p>Без него нельзя проверить ни одно решение: карточка в 2ГИС, оживлённый Telegram, знакомства
-      через амбассадоров — всё это меряется только заявками.</p></div>`;
+    return head + emptyCard('leads', 'Обращений пока не записано', 'Записывайте каждое: звонок, письмо, сообщение в директ. Главное поле: откуда узнали. Без него не проверить ни одно решение, будь то карточка в 2ГИС, Telegram или знакомства через амбассадоров.', '<button class="primary" data-action="newlead">+ Первая заявка</button>');
   }
 
   // цифры — одной строкой над списком: сначала работа с заявками, разбор продаж ниже

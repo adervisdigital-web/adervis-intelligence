@@ -3403,3 +3403,8 @@ html[data-theme=dark] .nettab.on .ic{color:var(--bg)}
 html[data-theme=dark] .nettab.on b{color:#8a6410}
 /* телефон: поиск по плану — своей строкой, переключатели под ним */
 @media(max-width:720px){.toolbar .searchwrap{flex:1 1 100%}}
+/* Бледный знак-треугольник над пустыми блоками читался как сбой загрузки.
+   Большие пустые разделы теперь со значком раздела (.emptyfirst), мелкие — просто строкой. */
+.empty:before{content:none}
+.card.emptyfirst.scempty{max-width:none;margin:0}
+.card.emptyfirst h2{color:var(--ink)}
